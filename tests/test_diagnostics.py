@@ -158,7 +158,7 @@ def test_cleanup_error_does_not_hide_diagnostic_results(checks):
 
 
 @pytest.mark.parametrize(
-    "error", [ConnectionRefusedError("refused"), socket.timeout("timed out")]
+    "error", [ConnectionRefusedError("refused"), TimeoutError("timed out")]
 )
 def test_socks_connect_failure_is_distinct_and_skips_public_traffic(checks, error):
     checks.open_connection.side_effect = error
@@ -187,7 +187,7 @@ def test_fragmented_socks_greeting_is_accepted(checks):
 
 
 def test_socks_reply_timeout_is_reported_and_closed(checks):
-    checks.connection.recv.side_effect = socket.timeout("reply timed out")
+    checks.connection.recv.side_effect = TimeoutError("reply timed out")
     result = diagnostics.collect_diagnostics(checks.client)
     assert result["checks"]["socks"] == {
         "status": "failed",
@@ -225,7 +225,7 @@ def test_control_socket_has_bounded_connect_and_io_timeout(monkeypatch):
 
 
 def test_control_socket_timeout_uses_stem_error(monkeypatch):
-    create_connection = Mock(side_effect=socket.timeout("timed out"))
+    create_connection = Mock(side_effect=TimeoutError("timed out"))
     monkeypatch.setattr(diagnostics.socket, "create_connection", create_connection)
     control_socket = diagnostics._DiagnosticControlPort(connect=False)
     with pytest.raises(SocketError, match="timed out"):

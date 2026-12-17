@@ -18,14 +18,13 @@ import logging
 import re
 import shutil
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Union
 
 from .exceptions import BridgeConfigError
 
 logger = logging.getLogger(__name__)
 
 # Transport name -> default executable resolved from PATH.
-KNOWN_TRANSPORTS: Dict[str, str] = {
+KNOWN_TRANSPORTS: dict[str, str] = {
     "obfs4": "obfs4proxy",
     "obfs3": "obfs4proxy",
     "meek_lite": "obfs4proxy",
@@ -44,14 +43,14 @@ class Bridge:
     """A parsed bridge line."""
 
     address: str
-    transport: Optional[str] = None
-    fingerprint: Optional[str] = None
+    transport: str | None = None
+    fingerprint: str | None = None
     args: str = ""
 
     @property
     def line(self) -> str:
         """Reconstruct the ``Bridge`` config line."""
-        parts: List[str] = []
+        parts: list[str] = []
         if self.transport:
             parts.append(self.transport)
         parts.append(self.address)
@@ -76,7 +75,7 @@ def parse_bridge_line(line: str) -> Bridge:
     if not tokens:
         raise BridgeConfigError("Empty bridge line")
 
-    transport: Optional[str] = None
+    transport: str | None = None
     # A leading token that is not an address is the transport name.
     if not _ADDRESS_RE.match(tokens[0]):
         transport = tokens[0]
@@ -88,7 +87,7 @@ def parse_bridge_line(line: str) -> Bridge:
     address = tokens[0]
     tokens = tokens[1:]
 
-    fingerprint: Optional[str] = None
+    fingerprint: str | None = None
     if tokens and _FINGERPRINT_RE.match(tokens[0]):
         fingerprint = tokens[0].upper()
         tokens = tokens[1:]
@@ -99,7 +98,7 @@ def parse_bridge_line(line: str) -> Bridge:
     )
 
 
-def transport_binary(transport: str, path: Optional[str] = None) -> str:
+def transport_binary(transport: str, path: str | None = None) -> str:
     """
     Resolve the executable for a pluggable transport.
 
@@ -127,14 +126,14 @@ def transport_binary(transport: str, path: Optional[str] = None) -> str:
     return resolved
 
 
-def _as_bridge(bridge: Union[str, Bridge]) -> Bridge:
+def _as_bridge(bridge: str | Bridge) -> Bridge:
     return bridge if isinstance(bridge, Bridge) else parse_bridge_line(bridge)
 
 
 def build_bridge_config(
-    bridges: List[Union[str, Bridge]],
-    transport_paths: Optional[Dict[str, str]] = None,
-) -> Dict[str, Union[str, List[str]]]:
+    bridges: list[str | Bridge],
+    transport_paths: dict[str, str] | None = None,
+) -> dict[str, str | list[str]]:
     """
     Build the torrc options for the given bridges.
 
@@ -157,13 +156,13 @@ def build_bridge_config(
     transport_paths = transport_paths or {}
     parsed = [_as_bridge(b) for b in bridges]
 
-    config: Dict[str, Union[str, List[str]]] = {
+    config: dict[str, str | list[str]] = {
         "UseBridges": "1",
         "Bridge": [b.line for b in parsed],
     }
 
     # One ClientTransportPlugin per distinct transport, order-preserving.
-    plugins: List[str] = []
+    plugins: list[str] = []
     seen = set()
     for bridge in parsed:
         if not bridge.transport or bridge.transport in seen:
@@ -181,14 +180,14 @@ def build_bridge_config(
 
 
 def launch_bridged_tor(
-    bridges: List[Union[str, Bridge]],
-    transport_paths: Optional[Dict[str, str]] = None,
+    bridges: list[str | Bridge],
+    transport_paths: dict[str, str] | None = None,
     socks_port: int = 9050,
     control_port: int = 9051,
-    data_directory: Optional[str] = None,
+    data_directory: str | None = None,
     tor_cmd: str = "tor",
     timeout: int = 90,
-    extra_config: Optional[Dict[str, Union[str, List[str]]]] = None,
+    extra_config: dict[str, str | list[str]] | None = None,
     take_ownership: bool = True,
 ):
     """
@@ -212,7 +211,7 @@ def launch_bridged_tor(
         BridgeConfigError: If the bridge config is invalid or a PT binary is
             missing.
     """
-    config: Dict[str, Union[str, List[str]]] = {
+    config: dict[str, str | list[str]] = {
         "SocksPort": str(socks_port),
         "ControlPort": str(control_port),
         "CookieAuthentication": "1",

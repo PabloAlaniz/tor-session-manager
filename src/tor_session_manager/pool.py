@@ -14,7 +14,6 @@ attachment needed.
 
 import logging
 from dataclasses import dataclass
-from typing import List, Optional
 
 import requests
 
@@ -30,8 +29,8 @@ class PooledCircuit:
 
     name: str
     session: requests.Session
-    health: Optional[CircuitHealth] = None
-    exit_ip: Optional[str] = None
+    health: CircuitHealth | None = None
+    exit_ip: str | None = None
 
     @property
     def proxies(self) -> dict:
@@ -75,8 +74,8 @@ class CircuitPool:
         """
         self.client = client
         self.size = size
-        self.circuits: List[PooledCircuit] = []
-        self.pinned: Optional[PooledCircuit] = None
+        self.circuits: list[PooledCircuit] = []
+        self.pinned: PooledCircuit | None = None
         self._counter = 0
 
     def _new_lane(self) -> PooledCircuit:
@@ -99,8 +98,8 @@ class CircuitPool:
 
     def benchmark(
         self,
-        latency_url: Optional[str] = None,
-        throughput_url: Optional[str] = None,
+        latency_url: str | None = None,
+        throughput_url: str | None = None,
         samples: int = 3,
     ) -> "CircuitPool":
         """
@@ -113,8 +112,8 @@ class CircuitPool:
         timeout = self.client.DEFAULT_MEASURE_TIMEOUT
 
         for circuit in self.circuits:
-            latency_ms: Optional[float] = None
-            throughput_kbps: Optional[float] = None
+            latency_ms: float | None = None
+            throughput_kbps: float | None = None
             try:
                 latency_ms = measure_latency(
                     circuit.session, latency_url, timeout, samples=samples
@@ -141,16 +140,16 @@ class CircuitPool:
 
         return self
 
-    def ranked(self) -> List[PooledCircuit]:
+    def ranked(self) -> list[PooledCircuit]:
         """Lanes ordered best-first (lowest latency, highest throughput)."""
         return sorted(self.circuits, key=_sort_key)
 
-    def fastest(self) -> Optional[PooledCircuit]:
+    def fastest(self) -> PooledCircuit | None:
         """The best lane, or None if the pool is empty."""
         ranked = self.ranked()
         return ranked[0] if ranked else None
 
-    def pin_fastest(self) -> Optional[PooledCircuit]:
+    def pin_fastest(self) -> PooledCircuit | None:
         """Pin the fastest lane as the active circuit and return it."""
         self.pinned = self.fastest()
         if self.pinned is not None:
@@ -162,7 +161,7 @@ class CircuitPool:
         return self.pinned
 
     @property
-    def pinned_proxies(self) -> Optional[dict]:
+    def pinned_proxies(self) -> dict | None:
         """Proxy dict of the pinned lane, or None if nothing is pinned."""
         return self.pinned.proxies if self.pinned else None
 

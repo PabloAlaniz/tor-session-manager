@@ -14,7 +14,6 @@ import logging
 import statistics
 import time
 from dataclasses import asdict, dataclass
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -23,10 +22,10 @@ logger = logging.getLogger(__name__)
 class CircuitHealth:
     """A snapshot of measured circuit quality."""
 
-    latency_ms: Optional[float] = None
-    throughput_kbps: Optional[float] = None
+    latency_ms: float | None = None
+    throughput_kbps: float | None = None
     samples: int = 0
-    measured_at: Optional[float] = None
+    measured_at: float | None = None
 
     @property
     def ok(self) -> bool:

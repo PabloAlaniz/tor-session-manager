@@ -1,11 +1,10 @@
 import time
-from types import SimpleNamespace
 
 import pytest
 import requests
 
 from tor_session_manager.client import TorClient, rotate_and_get_ip
-from tor_session_manager.exceptions import IPFetchError, TorConnectionError
+from tor_session_manager.exceptions import IPFetchError
 
 
 class _FakeController:

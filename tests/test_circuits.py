@@ -1,6 +1,6 @@
 import pytest
 
-from tor_session_manager.circuits import CircuitInfo, RelayInfo, parse_circuit
+from tor_session_manager.circuits import CircuitInfo, parse_circuit
 from tor_session_manager.client import TorClient
 from tor_session_manager.exceptions import TorSessionError
 

@@ -14,7 +14,8 @@ Usage::
 import argparse
 import json
 import sys
-from typing import Any, Callable, Dict, Optional
+from collections.abc import Callable
+from typing import Any
 
 from . import __version__
 from .client import TorClient
@@ -36,7 +37,9 @@ def _build_parser() -> argparse.ArgumentParser:
         "circuit": "Print info about the active circuit.",
         "country": "Print the exit relay's country code.",
         "benchmark": "Benchmark the current circuit.",
-        "status": "Check controller, authentication, bootstrap, and proxy connectivity.",
+        "status": (
+            "Check controller, authentication, bootstrap, and proxy connectivity."
+        ),
     }
     for command, help_text in commands.items():
         command_parser = sub.add_parser(command, help=help_text)
@@ -50,7 +53,9 @@ def _port(value):
     try:
         port = int(value)
     except ValueError:
-        raise argparse.ArgumentTypeError("port must be an integer from 1 to 65535")
+        raise argparse.ArgumentTypeError(
+            "port must be an integer from 1 to 65535"
+        ) from None
     if not 1 <= port <= 65535:
         raise argparse.ArgumentTypeError("port must be an integer from 1 to 65535")
     return port
@@ -138,7 +143,7 @@ def _cmd_status(client: TorClient, as_json: bool) -> int:
         "errors": {},
     }
     if snapshot["ready"]:
-        details: Dict[str, Callable[[], Any]] = {
+        details: dict[str, Callable[[], Any]] = {
             "exit_country": client.get_exit_country,
             "num_circuits": lambda: len(client.list_circuits()),
             "health": lambda: client.benchmark().as_dict(),
@@ -180,7 +185,7 @@ _COMMANDS = {
 }
 
 
-def main(argv: Optional[list] = None) -> int:
+def main(argv: list | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
 

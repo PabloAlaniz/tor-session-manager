@@ -10,7 +10,6 @@ responses.
 
 import logging
 import time
-from typing import Dict
 
 logger = logging.getLogger(__name__)
 
@@ -39,8 +38,8 @@ class RateLimiter:
         self.backoff_factor = backoff_factor
         self.max_interval = max_interval
         self.decay = decay
-        self._interval: Dict[str, float] = {}
-        self._last: Dict[str, float] = {}
+        self._interval: dict[str, float] = {}
+        self._last: dict[str, float] = {}
 
     def interval_for(self, host: str) -> float:
         """Current interval for ``host`` (the baseline if unseen)."""

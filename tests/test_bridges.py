@@ -2,7 +2,6 @@ import pytest
 
 from tor_session_manager import bridges as bridges_mod
 from tor_session_manager.bridges import (
-    Bridge,
     build_bridge_config,
     launch_bridged_tor,
     parse_bridge_line,

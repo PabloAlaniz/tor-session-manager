@@ -8,7 +8,6 @@ services in order and returns the first successful result.
 
 import ipaddress
 import logging
-from typing import List, Optional, Tuple
 
 import requests
 
@@ -19,9 +18,9 @@ logger = logging.getLogger(__name__)
 
 # Each checker is (url, json_key). If json_key is None, the response body is
 # treated as plain text containing the IP. Ordered by preference.
-IPChecker = Tuple[str, Optional[str]]
+IPChecker = tuple[str, str | None]
 
-IP_CHECKERS: List[IPChecker] = [
+IP_CHECKERS: list[IPChecker] = [
     ("https://api.ipify.org/?format=json", "ip"),
     ("https://ifconfig.me/ip", None),
     ("https://icanhazip.com", None),
@@ -59,7 +58,7 @@ def fetch_ip_with_fallback(session: requests.Session, timeout: float) -> str:
         AllIPCheckersFailedError: If every checker fails. The message includes
             the reason each checker failed.
     """
-    errors: List[str] = []
+    errors: list[str] = []
 
     for url, json_key in IP_CHECKERS:
         try:

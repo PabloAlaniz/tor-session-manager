@@ -16,7 +16,7 @@ def no_external_dns(monkeypatch):
     original = socket.getaddrinfo
 
     def local_only(host, *args, **kwargs):
-        assert host == "127.0.0.1", "Unexpected local DNS lookup: %s" % host
+        assert host == "127.0.0.1", f"Unexpected local DNS lookup: {host}"
         return original(host, *args, **kwargs)
 
     monkeypatch.setattr(socket, "getaddrinfo", local_only)
