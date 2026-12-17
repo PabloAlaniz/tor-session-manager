@@ -3,7 +3,7 @@
 *Actualizado: 2026-07-04*
 
 Este documento es la **fuente única de verdad** del roadmap y reemplaza a los archivos previos
-(`/ROADMAP.md`, `/docs/ROADMAP.md`, `/FODA.md`, `/docs/FODA.md`), que quedaron duplicados y
+(`/ROADMAP.md`, `/docs/ROADMAP.md` y los dos FODA, ya eliminados), que quedaron duplicados y
 contradictorios entre sí (llegaban a discrepar en algo tan básico como si el paquete estaba
 publicado en PyPI).
 
