@@ -4,7 +4,9 @@ on:
   push:
     branches: [main]
   pull_request:
-    branches: [main]
+  # The release workflow starts this on the release branch: a pull request opened
+  # with the workflow token does not trigger `pull_request`.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -43,3 +45,21 @@ jobs:
         with: { enable-cache: true, python-version: "${{ matrix.python }}" }
       - run: uv sync --locked --all-extras
       - run: uv run pytest --cov=tor_session_manager --cov-report=term-missing --cov-fail-under=90
+
+  # Single required check for the `main` ruleset, so the matrix can change
+  # without touching the repository settings.
+  ci-ok:
+    name: ci-ok
+    if: always()
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check results
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for r in $RESULTS; do
+            [ "$r" = "success" ] || exit 1
+          done
