@@ -10,7 +10,6 @@ Pure helpers, testable without a running Tor daemon.
 """
 
 import re
-from typing import List, Optional
 
 _COUNTRY_RE = re.compile(r"^[a-z]{2}$")
 
@@ -43,8 +42,8 @@ def _normalize_fingerprint(fingerprint: str) -> str:
 
 
 def format_exit_nodes(
-    countries: Optional[List[str]] = None,
-    fingerprints: Optional[List[str]] = None,
+    countries: list[str] | None = None,
+    fingerprints: list[str] | None = None,
 ) -> str:
     """
     Build the ``ExitNodes`` config value from countries and/or fingerprints.
@@ -59,10 +58,10 @@ def format_exit_nodes(
     Raises:
         ValueError: If no country or fingerprint is provided.
     """
-    tokens: List[str] = []
+    tokens: list[str] = []
 
     for country in countries or []:
-        tokens.append("{%s}" % normalize_country(country))
+        tokens.append("{" + normalize_country(country) + "}")
 
     for fingerprint in fingerprints or []:
         tokens.append(_normalize_fingerprint(fingerprint))

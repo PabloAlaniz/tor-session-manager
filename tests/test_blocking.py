@@ -134,7 +134,7 @@ def test_request_paces_and_records(monkeypatch):
 
 
 def _client_with_responses(monkeypatch, responses):
-    """A client whose .request() yields the given responses in order, counting rotations."""
+    """A client whose .request() yields the responses in order, counting rotations."""
     client = TorClient(rotate_delay=0)
     it = iter(responses)
     monkeypatch.setattr(TorClient, "request", lambda self, url, **kw: next(it))

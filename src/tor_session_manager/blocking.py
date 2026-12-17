@@ -11,7 +11,6 @@ the markers and statuses are deliberately specific and overridable per call.
 """
 
 import logging
-from typing import Optional
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +35,7 @@ CHALLENGE_MARKERS = (
 _BODY_SCAN_LIMIT = 20000
 
 
-def detect_block(response, markers=None, statuses=None) -> Optional[str]:
+def detect_block(response, markers=None, statuses=None) -> str | None:
     """
     Return a short reason if ``response`` looks blocked, else None.
 

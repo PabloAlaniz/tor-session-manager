@@ -7,7 +7,6 @@ A Python client for managing Tor circuits and sessions programmatically.
 import logging
 import time
 from contextlib import contextmanager
-from typing import List, Optional
 
 import requests
 from stem import Signal
@@ -44,7 +43,7 @@ def _retry_with_backoff(fn, attempts: int = 4, base_delay: float = 2.0):
     Returns:
         Whatever ``fn`` returns on the first success.
     """
-    last_exc: Optional[Exception] = None
+    last_exc: Exception | None = None
     for i in range(attempts):
         try:
             return fn()
@@ -96,10 +95,10 @@ class TorClient:
         self,
         control_port: int = DEFAULT_CONTROL_PORT,
         socks_port: int = DEFAULT_SOCKS_PORT,
-        password: Optional[str] = None,
+        password: str | None = None,
         rotate_delay: float = DEFAULT_ROTATE_DELAY,
         rotate_headers: bool = False,
-        rate_limit: Optional[float] = None,
+        rate_limit: float | None = None,
     ):
         """
         Initialize the Tor client.
@@ -118,7 +117,7 @@ class TorClient:
         self.socks_port = socks_port
         self.password = password
         self.rotate_delay = rotate_delay
-        self._session: Optional[requests.Session] = None
+        self._session: requests.Session | None = None
 
         self._header_rotator = None
         if rotate_headers:
@@ -170,7 +169,7 @@ class TorClient:
                 controller.authenticate()
             return controller
         except Exception as e:
-            raise TorConnectionError(f"Failed to connect to Tor controller: {e}")
+            raise TorConnectionError(f"Failed to connect to Tor controller: {e}") from e
 
     def is_ready(self) -> bool:
         """
@@ -209,7 +208,7 @@ class TorClient:
         except TorConnectionError:
             raise
         except Exception as e:
-            raise TorConnectionError(f"Failed to rotate circuit: {e}")
+            raise TorConnectionError(f"Failed to rotate circuit: {e}") from e
 
         # Wait for the new circuit to be established
         time.sleep(self.rotate_delay)
@@ -240,7 +239,7 @@ class TorClient:
 
     def wait_for_new_ip(
         self,
-        previous_ip: Optional[str] = None,
+        previous_ip: str | None = None,
         max_attempts: int = 5,
     ) -> str:
         """
@@ -306,7 +305,7 @@ class TorClient:
         finally:
             pass  # Circuit will be reused until next rotation
 
-    def list_circuits(self) -> List[CircuitInfo]:
+    def list_circuits(self) -> list[CircuitInfo]:
         """
         List all Tor circuits currently known to the controller.
 
@@ -322,7 +321,7 @@ class TorClient:
                 for circuit in controller.get_circuits()
             ]
 
-    def get_circuit_info(self, circuit_id: Optional[str] = None) -> CircuitInfo:
+    def get_circuit_info(self, circuit_id: str | None = None) -> CircuitInfo:
         """
         Get details for a specific circuit, or the active one.
 
@@ -362,7 +361,7 @@ class TorClient:
         candidates.sort(key=lambda c: (c.created or "", c.id))
         return candidates[-1]
 
-    def get_exit_country(self, circuit_id: Optional[str] = None) -> Optional[str]:
+    def get_exit_country(self, circuit_id: str | None = None) -> str | None:
         """
         Get the ISO country code of a circuit's exit relay.
 
@@ -380,9 +379,9 @@ class TorClient:
 
     def measure_latency(
         self,
-        url: Optional[str] = None,
+        url: str | None = None,
         samples: int = 3,
-        timeout: Optional[float] = None,
+        timeout: float | None = None,
     ) -> float:
         """
         Measure request latency of the current circuit (median of N samples).
@@ -409,8 +408,8 @@ class TorClient:
 
     def measure_throughput(
         self,
-        url: Optional[str] = None,
-        timeout: Optional[float] = None,
+        url: str | None = None,
+        timeout: float | None = None,
     ) -> float:
         """
         Measure download throughput of the current circuit in KB/s.
@@ -436,8 +435,8 @@ class TorClient:
 
     def benchmark(
         self,
-        latency_url: Optional[str] = None,
-        throughput_url: Optional[str] = None,
+        latency_url: str | None = None,
+        throughput_url: str | None = None,
         samples: int = 3,
     ) -> CircuitHealth:
         """
@@ -454,8 +453,8 @@ class TorClient:
         Returns:
             A :class:`CircuitHealth` snapshot with ``measured_at`` set.
         """
-        latency_ms: Optional[float] = None
-        throughput_kbps: Optional[float] = None
+        latency_ms: float | None = None
+        throughput_kbps: float | None = None
 
         try:
             latency_ms = self.measure_latency(url=latency_url, samples=samples)
@@ -476,8 +475,8 @@ class TorClient:
 
     def set_exit_nodes(
         self,
-        countries: Optional[list] = None,
-        fingerprints: Optional[list] = None,
+        countries: list | None = None,
+        fingerprints: list | None = None,
         strict: bool = True,
     ) -> None:
         """
@@ -527,11 +526,11 @@ class TorClient:
 
     def new_circuit(
         self,
-        exit_country: Optional[str] = None,
-        exit_fingerprint: Optional[str] = None,
+        exit_country: str | None = None,
+        exit_fingerprint: str | None = None,
         strict: bool = True,
         verify: bool = True,
-    ) -> Optional[str]:
+    ) -> str | None:
         """
         Build a fresh circuit, optionally through a chosen exit.
 
@@ -567,14 +566,14 @@ class TorClient:
         except IPFetchError as e:
             raise TorSessionError(
                 "Could not establish a working circuit with the requested exit "
-                "constraints (the country may have no usable exit nodes): %s" % e
-            )
+                f"constraints (the country may have no usable exit nodes): {e}"
+            ) from e
 
     @contextmanager
     def pinned_exit(
         self,
-        countries: Optional[list] = None,
-        fingerprints: Optional[list] = None,
+        countries: list | None = None,
+        fingerprints: list | None = None,
         strict: bool = True,
     ):
         """
@@ -604,7 +603,7 @@ class TorClient:
         self,
         url: str,
         method: str = "GET",
-        timeout: Optional[float] = None,
+        timeout: float | None = None,
         **kwargs,
     ):
         """
@@ -652,7 +651,7 @@ class TorClient:
         max_rotations: int = 3,
         markers=None,
         statuses=None,
-        timeout: Optional[float] = None,
+        timeout: float | None = None,
         **kwargs,
     ):
         """
@@ -695,7 +694,7 @@ class TorClient:
             response=response,
         )
 
-    def is_exit_blocklisted(self, url: str) -> Optional[str]:
+    def is_exit_blocklisted(self, url: str) -> str | None:
         """
         Check whether the current exit appears blocked when fetching ``url``.
 

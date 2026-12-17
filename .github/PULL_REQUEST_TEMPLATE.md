@@ -19,7 +19,7 @@ Cierra #
 ## Checklist
 
 - [ ] Agregué o actualicé tests y `pytest` pasa localmente.
-- [ ] Corrí `black` e `isort` (y `mypy` sin errores nuevos).
-- [ ] Funciona en Python 3.9+.
+- [ ] Corrí `ruff format` y `ruff check` (y `mypy` sin errores nuevos).
+- [ ] Funciona en Python 3.10+.
 - [ ] Actualicé el README si cambia la API pública o la CLI.
 - [ ] Leí la [guía de contribución](https://github.com/PabloAlaniz/tor-session-manager/blob/main/CONTRIBUTING.md).

@@ -4,7 +4,7 @@ Una librería Python liviana para gestionar sesiones Tor y rotar circuitos progr
 
 [![CI](https://github.com/PabloAlaniz/tor-session-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/PabloAlaniz/tor-session-manager/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/tor-session-manager.svg)](https://pypi.org/project/tor-session-manager/)
-[![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 ## 🎯 Casos de Uso
@@ -83,11 +83,7 @@ from tor_session_manager import TorClient
 client = TorClient()
 
 # Usá la propiedad proxies con cualquier llamada de requests
-response = requests.get(
-    "https://httpbin.org/ip",
-    proxies=client.proxies,
-    timeout=30
-)
+response = requests.get("https://httpbin.org/ip", proxies=client.proxies, timeout=30)
 print(response.json())
 ```
 
@@ -98,23 +94,24 @@ import time
 import requests
 from tor_session_manager import TorClient
 
+
 def scrape_con_rotacion(urls: list[str], delay: float = 1.0):
     """Scrapear URLs con rotación automática de IP y rate limiting."""
     resultados = []
-    
+
     with TorClient() as client:
         for i, url in enumerate(urls):
             # Rotar cada 10 requests
             if i > 0 and i % 10 == 0:
                 client.rotate()
                 print(f"Rotado a nueva IP: {client.get_ip()}")
-            
+
             # Delay respetuoso entre requests
             time.sleep(delay)
-            
+
             response = requests.get(url, proxies=client.proxies, timeout=30)
             resultados.append(response.text)
-    
+
     return resultados
 ```
 
@@ -251,7 +248,7 @@ benchmarkea y te deja usar el mejor:
 ```python
 with TorClient() as client:
     with client.circuit_pool(size=4) as pool:
-        pool.build().benchmark()          # levanta 4 circuitos y los mide
+        pool.build().benchmark()  # levanta 4 circuitos y los mide
         best = pool.pin_fastest()
         print(f"Mejor circuito: {best.exit_ip} · {best.health.latency_ms:.0f} ms")
 
@@ -261,7 +258,7 @@ with TorClient() as client:
         # Ver el ranking, o descartar/pinear otro
         for c in pool.ranked():
             print(c.name, c.exit_ip, c.health.latency_ms)
-        pool.prune(keep=2)                 # quedarse solo con los 2 mejores
+        pool.prune(keep=2)  # quedarse solo con los 2 mejores
 ```
 
 Cada "lane" del pool es un circuito **independiente**: se logra dándole a cada `requests.Session`
@@ -278,7 +275,9 @@ detecta esas respuestas y rota a un exit nuevo automáticamente hasta pasar:
 ```python
 with TorClient() as client:
     # Rota de exit hasta obtener una respuesta no bloqueada (o levanta BlockedResponseError)
-    response = client.request_with_retry("https://sitio-que-bloquea-tor.com", max_rotations=5)
+    response = client.request_with_retry(
+        "https://sitio-que-bloquea-tor.com", max_rotations=5
+    )
     print(response.status_code)
 
     # ¿El exit actual está bloqueado por este sitio?
@@ -294,8 +293,8 @@ marcadores y statuses son ajustables:
 ```python
 response = client.request_with_retry(
     url,
-    markers=("acceso denegado", "captcha"),   # marcadores de challenge propios
-    statuses={403, 429, 503, 418},             # statuses considerados bloqueo
+    markers=("acceso denegado", "captcha"),  # marcadores de challenge propios
+    statuses={403, 429, 503, 418},  # statuses considerados bloqueo
 )
 ```
 
@@ -314,6 +313,7 @@ pip install tor-session-manager[async]
 import asyncio
 from tor_session_manager import TorClientAsync
 
+
 async def main():
     async with TorClientAsync(max_concurrency=10) as client:
         print(await client.get_ip())
@@ -327,6 +327,7 @@ async def main():
         # También async: rotate(), request_with_retry(), benchmark(),
         # set_exit_country(), new_circuit()
         await client.rotate()
+
 
 asyncio.run(main())
 ```
@@ -377,12 +378,16 @@ Rotar la IP no alcanza si cada request lleva el mismo `User-Agent`: ese fingerpr
 host con backoff adaptativo ante 429:
 
 ```python
-client = TorClient(rotate_headers=True, rate_limit=1.0)  # 1s mínimo entre requests por host
+client = TorClient(
+    rotate_headers=True, rate_limit=1.0
+)  # 1s mínimo entre requests por host
 
 with client:
     # request() inyecta un perfil de headers distinto por request y respeta el ritmo
     r1 = client.request("https://ejemplo.com/a")
-    r2 = client.request("https://ejemplo.com/b")  # espera ~1s; si el host devuelve 429, el ritmo se ensancha
+    r2 = client.request(
+        "https://ejemplo.com/b"
+    )  # espera ~1s; si el host devuelve 429, el ritmo se ensancha
 ```
 
 También podés usar los componentes sueltos: `HeaderRotator` (round-robin sobre `BROWSER_PROFILES`,
@@ -537,7 +542,7 @@ Tu código  →  TorClient  →  Tor Proxy (SOCKS5)  →  Internet
 ```python
 client = TorClient(
     control_port=9151,  # Puerto de control no estándar
-    socks_port=9150,    # Puerto SOCKS no estándar
+    socks_port=9150,  # Puerto SOCKS no estándar
 )
 ```
 
@@ -555,6 +560,7 @@ Habilitá debug logging para ver qué está pasando:
 
 ```python
 import logging
+
 logging.basicConfig(level=logging.DEBUG)
 ```
 
@@ -640,9 +646,9 @@ Habilitá logs detallados para ver qué está pasando:
 
 ```python
 import logging
+
 logging.basicConfig(
-    level=logging.DEBUG,
-    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s'
+    level=logging.DEBUG, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
 ```
 

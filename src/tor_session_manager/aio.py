@@ -15,7 +15,6 @@ import logging
 import statistics
 import time
 from dataclasses import dataclass, field
-from typing import List, Optional
 
 import aiohttp
 from aiohttp_socks import ProxyConnector
@@ -57,7 +56,7 @@ class TorClientAsync:
         self,
         control_port: int = TorClient.DEFAULT_CONTROL_PORT,
         socks_port: int = TorClient.DEFAULT_SOCKS_PORT,
-        password: Optional[str] = None,
+        password: str | None = None,
         rotate_delay: float = TorClient.DEFAULT_ROTATE_DELAY,
         max_concurrency: int = 10,
     ):
@@ -69,7 +68,7 @@ class TorClientAsync:
         )
         self.socks_port = socks_port
         self.max_concurrency = max_concurrency
-        self._session: Optional[aiohttp.ClientSession] = None
+        self._session: aiohttp.ClientSession | None = None
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -128,11 +127,11 @@ class TorClientAsync:
 
     async def new_circuit(
         self,
-        exit_country: Optional[str] = None,
-        exit_fingerprint: Optional[str] = None,
+        exit_country: str | None = None,
+        exit_fingerprint: str | None = None,
         strict: bool = True,
         verify: bool = True,
-    ) -> Optional[str]:
+    ) -> str | None:
         if exit_country or exit_fingerprint:
             await self.set_exit_nodes(
                 countries=[exit_country] if exit_country else None,
@@ -149,15 +148,15 @@ class TorClientAsync:
 
             raise TorSessionError(
                 "Could not establish a working circuit with the requested exit "
-                "constraints (the country may have no usable exit nodes): %s" % e
-            )
+                f"constraints (the country may have no usable exit nodes): {e}"
+            ) from e
 
     # -- data plane (aiohttp) -------------------------------------------------
 
     async def get_ip(self) -> str:
         """Resolve the public exit IP, trying each checker in order."""
         session = self._require_session()
-        errors: List[str] = []
+        errors: list[str] = []
         for url, json_key in IP_CHECKERS:
             try:
                 async with session.get(
@@ -182,7 +181,7 @@ class TorClientAsync:
         self,
         url: str,
         method: str = "GET",
-        timeout: Optional[float] = None,
+        timeout: float | None = None,
         **kwargs,
     ) -> AsyncResponse:
         """Make a request through Tor; per-request proxy overrides are rejected."""
@@ -210,7 +209,7 @@ class TorClientAsync:
         max_rotations: int = 3,
         markers=None,
         statuses=None,
-        timeout: Optional[float] = None,
+        timeout: float | None = None,
         **kwargs,
     ) -> AsyncResponse:
         """Like :meth:`request` but rotates the exit when blocked."""
@@ -232,9 +231,9 @@ class TorClientAsync:
 
     async def measure_latency(
         self,
-        url: Optional[str] = None,
+        url: str | None = None,
         samples: int = 3,
-        timeout: Optional[float] = None,
+        timeout: float | None = None,
     ) -> float:
         """Measure request latency (median of N samples) in milliseconds."""
         if samples < 1:
@@ -251,8 +250,8 @@ class TorClientAsync:
 
     async def measure_throughput(
         self,
-        url: Optional[str] = None,
-        timeout: Optional[float] = None,
+        url: str | None = None,
+        timeout: float | None = None,
     ) -> float:
         """Measure download throughput in KB/s."""
         url = url or self._sync.DEFAULT_THROUGHPUT_URL
@@ -267,13 +266,13 @@ class TorClientAsync:
 
     async def benchmark(
         self,
-        latency_url: Optional[str] = None,
-        throughput_url: Optional[str] = None,
+        latency_url: str | None = None,
+        throughput_url: str | None = None,
         samples: int = 3,
     ) -> CircuitHealth:
         """Benchmark the current circuit (best-effort latency + throughput)."""
-        latency_ms: Optional[float] = None
-        throughput_kbps: Optional[float] = None
+        latency_ms: float | None = None
+        throughput_kbps: float | None = None
         try:
             latency_ms = await self.measure_latency(url=latency_url, samples=samples)
         except Exception as e:  # noqa: BLE001 - best-effort
@@ -294,7 +293,7 @@ class TorClientAsync:
         urls,
         method: str = "GET",
         **kwargs,
-    ) -> List[Optional[AsyncResponse]]:
+    ) -> list[AsyncResponse | None]:
         """
         Fetch many URLs concurrently through Tor.
 
@@ -304,7 +303,7 @@ class TorClientAsync:
         """
         semaphore = asyncio.Semaphore(self.max_concurrency)
 
-        async def _fetch(url: str) -> Optional[AsyncResponse]:
+        async def _fetch(url: str) -> AsyncResponse | None:
             async with semaphore:
                 try:
                     return await self.request(url, method=method, **kwargs)

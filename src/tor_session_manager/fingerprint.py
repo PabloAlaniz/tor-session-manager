@@ -14,7 +14,6 @@ transport (e.g. curl_cffi) is out of scope.
 """
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional
 
 
 @dataclass
@@ -22,12 +21,12 @@ class HeaderProfile:
     """A coherent set of request headers mimicking a real browser."""
 
     name: str
-    headers: Dict[str, str]
+    headers: dict[str, str]
 
 
 # Coherent profiles: each User-Agent is paired with headers that browser
 # actually sends. Do not mix a Chrome UA with Firefox-style headers.
-BROWSER_PROFILES: List[HeaderProfile] = [
+BROWSER_PROFILES: list[HeaderProfile] = [
     HeaderProfile(
         name="chrome-windows",
         headers={
@@ -54,8 +53,7 @@ BROWSER_PROFILES: List[HeaderProfile] = [
         name="firefox-linux",
         headers={
             "User-Agent": (
-                "Mozilla/5.0 (X11; Linux x86_64; rv:126.0) "
-                "Gecko/20100101 Firefox/126.0"
+                "Mozilla/5.0 (X11; Linux x86_64; rv:126.0) Gecko/20100101 Firefox/126.0"
             ),
             "Accept": (
                 "text/html,application/xhtml+xml,application/xml;q=0.9,"
@@ -97,7 +95,7 @@ class HeaderRotator:
     """
 
     def __init__(self, profiles=None, shuffle: bool = False, rng=None):
-        self.profiles: List[HeaderProfile] = list(
+        self.profiles: list[HeaderProfile] = list(
             BROWSER_PROFILES if profiles is None else profiles
         )
         if not self.profiles:
@@ -108,14 +106,14 @@ class HeaderRotator:
             (rng or random).shuffle(self.profiles)
         self._index = 0
 
-    def next(self) -> Dict[str, str]:
+    def next(self) -> dict[str, str]:
         """Return the next profile's headers (a fresh copy each call)."""
         profile = self.profiles[self._index % len(self.profiles)]
         self._index += 1
         return dict(profile.headers)
 
     @property
-    def current_name(self) -> Optional[str]:
+    def current_name(self) -> str | None:
         """Name of the profile returned by the most recent ``next()``."""
         if self._index == 0:
             return None

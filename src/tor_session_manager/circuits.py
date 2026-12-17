@@ -9,7 +9,6 @@ node is located. This is the visibility foundation that later sprints
 
 import logging
 from dataclasses import asdict, dataclass, field
-from typing import List, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -19,9 +18,9 @@ class RelayInfo:
     """A single relay (hop) in a Tor circuit."""
 
     fingerprint: str
-    nickname: Optional[str] = None
-    address: Optional[str] = None
-    country: Optional[str] = None
+    nickname: str | None = None
+    address: str | None = None
+    country: str | None = None
 
 
 @dataclass
@@ -30,18 +29,18 @@ class CircuitInfo:
 
     id: str
     status: str
-    purpose: Optional[str]
-    path: List[RelayInfo] = field(default_factory=list)
-    build_flags: Optional[tuple] = None
-    created: Optional[str] = None
+    purpose: str | None
+    path: list[RelayInfo] = field(default_factory=list)
+    build_flags: tuple | None = None
+    created: str | None = None
 
     @property
-    def exit_relay(self) -> Optional[RelayInfo]:
+    def exit_relay(self) -> RelayInfo | None:
         """The last hop of the circuit (the exit node), or None if empty."""
         return self.path[-1] if self.path else None
 
     @property
-    def exit_country(self) -> Optional[str]:
+    def exit_country(self) -> str | None:
         """Country code of the exit relay, if resolved."""
         exit_relay = self.exit_relay
         return exit_relay.country if exit_relay else None
@@ -53,15 +52,15 @@ class CircuitInfo:
         return data
 
 
-def _resolve_relay(controller, fingerprint: str, nickname: Optional[str]) -> RelayInfo:
+def _resolve_relay(controller, fingerprint: str, nickname: str | None) -> RelayInfo:
     """
     Build a RelayInfo, best-effort resolving the relay's address and country.
 
     Lookups are tolerant: if the consensus entry or the GeoIP lookup is
     unavailable, the corresponding field stays None instead of raising.
     """
-    address: Optional[str] = None
-    country: Optional[str] = None
+    address: str | None = None
+    country: str | None = None
 
     try:
         status_entry = controller.get_network_status(fingerprint)
@@ -73,7 +72,7 @@ def _resolve_relay(controller, fingerprint: str, nickname: Optional[str]) -> Rel
 
     if address:
         try:
-            country = controller.get_info("ip-to-country/%s" % address)
+            country = controller.get_info(f"ip-to-country/{address}")
         except Exception as e:  # noqa: BLE001 - GeoIP is best-effort
             logger.debug("Could not resolve country for %s: %s", address, e)
 
@@ -103,7 +102,7 @@ def parse_circuit(controller, circuit) -> CircuitInfo:
         A populated :class:`CircuitInfo`.
     """
     raw_path = list(getattr(circuit, "path", []) or [])
-    path: List[RelayInfo] = []
+    path: list[RelayInfo] = []
 
     for index, hop in enumerate(raw_path):
         fingerprint, nickname = hop
