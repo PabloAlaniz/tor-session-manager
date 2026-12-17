@@ -39,7 +39,7 @@ except ImportError:
 
     AsyncResponse = None  # type: ignore[assignment,misc]
 
-__version__ = "1.10.0"  # x-release-please-version
+__version__ = "1.11.0"  # x-release-please-version
 __author__ = "Pablo Alaniz"
 __email__ = "pablo@culturainteractiva.com"
 
