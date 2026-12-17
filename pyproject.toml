@@ -73,6 +73,9 @@ dev = [
 [tool.hatch.build.targets.wheel]
 packages = ["src/tor_session_manager"]
 
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "README.md", "LICENSE", "pyproject.toml"]
+
 [tool.ruff]
 line-length = 88
 src = ["src", "tests"]

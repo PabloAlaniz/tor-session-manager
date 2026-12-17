@@ -17,36 +17,36 @@ La librería existe para usos legítimos (scraping ético, investigación, testi
 
 ## Entorno de desarrollo
 
-Requisitos: Python 3.9 o superior y git.
+Requisitos: Python 3.10 o superior, git y [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/<tu-usuario>/tor-session-manager.git
 cd tor-session-manager
-python -m venv .venv
-source .venv/bin/activate        # en Windows: .venv\Scripts\activate
-pip install -e ".[dev,async]"
+uv sync --all-extras             # crea .venv con las dependencias de uv.lock
 ```
 
 **No hace falta tener Tor corriendo para los tests:** el controller, el proxy y la red están mockeados. Tor solo es necesario para probar a mano contra la red real (ver *Prerequisitos* en el README).
 
 ## Checks locales
 
-Son los mismos que corre la CI (`.github/workflows/ci.yml`, Python 3.9 a 3.12):
+Son los mismos que corre la CI (`.github/workflows/ci.yml`, Python 3.10 a 3.14):
 
 ```bash
-pytest --cov=tor_session_manager --cov-report=term-missing   # tests
-black tor_session_manager tests                              # formato
-isort tor_session_manager tests                              # orden de imports
-mypy tor_session_manager                                     # tipos
+uv run pytest --cov=tor_session_manager --cov-report=term-missing   # tests
+uv run ruff format .                                               # formato
+uv run ruff check --fix .                                          # lint y orden de imports
+uv run mypy                                                        # tipos
 ```
+
+Opcional: `uvx pre-commit install` corre ruff y mypy antes de cada commit.
 
 ## Convenciones
 
 - **Ramas:** creá una rama desde `main` con un nombre descriptivo (`fix/rotacion-timeout`, `feat/pool-async`, `docs/...`).
 - **Commits:** mensajes claros que expliquen el *por qué*, no solo el *qué*.
 - **Tests:** todo código nuevo o bug corregido viene con su test en `tests/`. Si arreglás un bug, el test debería fallar sin tu fix.
-- **Compatibilidad:** el código tiene que funcionar en Python 3.9 (nada de `match`, `X | Y` en anotaciones evaluadas en runtime, etc.).
-- **Dependencias:** evitá sumar dependencias obligatorias; si son necesarias, que sean un extra opcional en `pyproject.toml` (como `async`).
+- **Compatibilidad:** el código tiene que funcionar en Python 3.10.
+- **Dependencias:** evitá sumar dependencias obligatorias; si son necesarias, que sean un extra opcional en `pyproject.toml` (como `async`). Si tocás dependencias, commiteá también el `uv.lock` actualizado.
 - **API pública:** si cambiás o agregás algo de la API o de la CLI, actualizá el README en el mismo PR. Evitá romper compatibilidad; si es inevitable, explicalo en el PR.
 - **Idioma:** la documentación y los issues van en español; el código, los nombres y los docstrings, en inglés (como el resto del repo).
 
@@ -61,7 +61,7 @@ PRs chicos y enfocados se revisan más rápido que uno grande que toca muchas co
 
 ## Releases
 
-Las hace el maintainer: se sube la versión en `pyproject.toml` y en `tor_session_manager/__init__.py`, se mergea a `main` y se publica un GitHub Release; el workflow `publish.yml` sube el paquete a PyPI. No hace falta que bumpees la versión en tu PR.
+Las hace el maintainer: se sube la versión en `pyproject.toml` y en `src/tor_session_manager/__init__.py`, se mergea a `main` y se publica un GitHub Release; el workflow `publish.yml` sube el paquete a PyPI. No hace falta que bumpees la versión en tu PR.
 
 ## ¿Dudas?
 
