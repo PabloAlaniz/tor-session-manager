@@ -1,51 +1,118 @@
-# ROADMAP - tor-session-manager
+# Roadmap — tor-session-manager
 
-> ⚠️ **Supersedido.** Este roadmap quedó obsoleto y contradictorio con otros archivos de planificación.
-> La fuente única de verdad es ahora [`docs/SPRINTS.md`](docs/SPRINTS.md).
+*Actualizado: 2026-12-17*
 
-*Actualizado: 2025-02-19*
+Único documento de planificación del proyecto: qué está hecho y qué ideas quedan por evaluar.
+El detalle de cada versión publicada está en [`CHANGELOG.md`](CHANGELOG.md).
 
-## ✅ Completado
+## Foco
 
-- [x] Core functionality (TorClient, rotate, get_ip)
-- [x] Context managers
-- [x] Exceptions hierarchy
-- [x] Unit tests con pytest
-- [x] CI con GitHub Actions
-- [x] Documentación completa en español
-- [x] Publicación en PyPI v1.0.0
+Dos ejes que se cruzan en casi todas las funciones:
 
-## 🎯 v1.1.0 - Mejoras de calidad
+1. **Saltar bloqueos** 🛡️
+   - *Llegar a Tor bajo censura:* bridges y pluggable transports.
+   - *Esquivar bloqueos del destino:* exits en listas negras, challenges, selección de país de salida.
+2. **Mejor calidad de conexión** ⚡
+   - Medir y elegir circuitos rápidos, reintentos, concurrencia.
 
-| Tarea | Prioridad | Esfuerzo |
-|-------|-----------|----------|
-| Agregar archivo LICENSE (MIT) | Alta | 5 min |
-| Agregar `py.typed` marker | Media | 5 min |
-| Agregar badges (CI, PyPI, coverage) | Media | 10 min |
-| Coverage report a codecov/coveralls | Baja | 30 min |
+Todo dentro de los usos legítimos descritos en el README y en `CONTRIBUTING.md`.
 
-## 🚀 v1.2.0 - Nuevas features
+## Hecho
 
-| Tarea | Prioridad | Esfuerzo |
-|-------|-----------|----------|
-| Carpeta `examples/` con scripts demo | Media | 1h |
-| docker-compose con Tor preconfigurado | Media | 2h |
-| Soporte para múltiples instancias Tor | Baja | 4h |
-| Métricas de rotación (tiempo, éxito) | Baja | 2h |
+### Funcionalidad (v1.0 → v1.10)
 
-## 🔮 Futuro (evaluar demanda)
+| Área | Qué hay | Módulo |
+|------|---------|--------|
+| ⚡🛡️ Robustez | IP checkers con fallback, `wait_for_new_ip()`, reintentos con backoff | `ip_checkers.py`, `client.py` |
+| ⚡ Introspección | `get_circuit_info()`, `get_exit_country()`, `list_circuits()` | `circuits.py` |
+| ⚡ Medición | `measure_latency()`, `measure_throughput()`, `benchmark()`, `CircuitHealth` | `quality.py` |
+| 🛡️ Selección de exit | `new_circuit()`, `set_exit_country()`, `pinned_exit()` | `exits.py` |
+| ⚡ Pool de circuitos | `CircuitPool`: lanes aislados, ranking, `pin_fastest()`, `prune()` | `pool.py` |
+| 🛡️ Bloqueo del destino | `detect_block()`, `request_with_retry()` con auto-rotación, `is_exit_blocklisted()` | `blocking.py` |
+| ⚡ Async | `TorClientAsync`, `gather_requests()` (extra `[async]`) | `aio.py` |
+| 🛡️ Censura | Bridge lines, obfs4 / snowflake / meek / webtunnel, `launch_bridged_tor()` | `bridges.py` |
+| 🛡️ Anti-fingerprint | Perfiles de headers coherentes y rotación; pacing por host con backoff | `fingerprint.py`, `pacing.py` |
+| Producto | CLI `tor-session`, salida JSON, fixture de pytest, `py.typed` | `cli.py`, `pytest_plugin.py` |
 
-- **Async support**: Versión con `aiohttp` + `aiosocks` para concurrencia
-- **Circuit pinning**: Mantener el mismo circuito para una sesión específica
-- **Exit node selection**: Elegir país del nodo de salida
-- **Health monitoring**: Endpoint para verificar salud del circuito
+En PyPI están publicadas la 1.0.0 y la 1.10.0; las versiones intermedias fueron hitos internos.
 
-## 📝 Marketing
+### Proyecto e infraestructura (v1.11)
 
-- [ ] Escribir artículo de Medium sobre scraping ético con Tor
-- [ ] Anunciar en r/Python y r/webscraping
-- [ ] Agregar al awesome-python-scraping
+- Python 3.10 a 3.14 (se quitó 3.9), layout `src/`, uv + `uv.lock`, hatchling.
+- ruff (formato y lint) y mypy en la CI; coverage mínimo de 90 % (hoy 95 %).
+- Releases automáticas con release-please y publicación en PyPI por trusted publishing.
+- Renovate con el preset compartido; CodeQL, OpenSSF Scorecard y dependency review.
+- Ruleset en `main`: solo PRs con squash, con `ci-ok` y título en Conventional Commits.
+- Estándares de comunidad: `CONTRIBUTING`, `SECURITY`, `CODE_OF_CONDUCT`, templates y `CODEOWNERS`.
 
----
+## Ideas
 
-*El paquete está funcional y publicado. Las mejoras son incrementales.*
+Sin fechas ni compromiso: es la lista de lo que vale la pena evaluar, ordenada por cuánto destraba.
+
+### 1. Confiabilidad de lo que ya existe
+
+- **Test contra Tor real en la CI.** Hoy todo está mockeado. Un job semanal que instale Tor y
+  ejercite rotación, `get_ip()` y el pool detectaría roturas que los mocks no ven.
+- **`mypy --strict`.** Quedan funciones sin anotar; el paquete ya declara `py.typed`.
+- **Métricas de rotación.** Tiempo y tasa de éxito por rotación, expuestos igual que `CircuitHealth`.
+- **`examples/` y un `docker-compose` con Tor preconfigurado**, para probar sin tocar el `torrc` propio.
+- **Sitio de documentación.** El README pasó los 25 KB; repartirlo en un sitio mkdocs como el resto
+  de los repos omni.
+
+### 2. El controlador: dejar de depender solo de stem
+
+- **Abstraer el control-plane.** stem figura como "mostly unmaintained" en su propia man page
+  (enero de 2026) y ya emite `DeprecationWarning` en los tests. Una interfaz interna chica
+  (autenticar, `NEWNYM`, `GETINFO`, `SETCONF`) permitiría cambiar de backend sin tocar la API pública.
+- **Evaluar [aiostem](https://pypi.org/project/aiostem/)** como backend asyncio: hoy `TorClientAsync`
+  delega el control en `asyncio.to_thread`. Requiere Python 3.10+ y Tor 0.4.5+, que ya cumplimos.
+- **Seguir a [Arti](https://blog.torproject.org/arti_2_6_0_released/).** El cliente en Rust del Tor
+  Project va por la serie 2.x y su interfaz RPC sigue en desarrollo; todavía no reemplaza al
+  control port de C Tor. Cuando madure, sería un segundo backend.
+
+### 3. Saltar bloqueos 🛡️
+
+- **Fingerprint TLS (JA3) opcional con [curl_cffi](https://github.com/lexiforest/curl_cffi).** Es el
+  límite conocido de `fingerprint.py`: los headers rotan pero el handshake de `requests` es fijo.
+  curl_cffi imita navegadores y soporta proxies SOCKS; iría como extra opcional, falta validar que
+  resuelva DNS por el proxy como exige la política de enrutamiento.
+- **Chequeo de exit contra la lista pública de exits de Tor**, además del sondeo actual de
+  `is_exit_blocklisted()`, para distinguir "bloqueado por ser exit de Tor" de otros bloqueos.
+- **Obtener bridges automáticamente** en vez de pegar bridge lines a mano.
+- **Middleware para Scrapy.** Scrapy no habla SOCKS nativo; hay que evaluar el camino.
+
+### 4. Calidad de conexión ⚡
+
+- **Conflux.** Tor reparte tráfico entre varios circuitos que comparten exit (`ConfluxEnabled`, en
+  `auto` por defecto). Ideas: exponer si está activo, y medir cómo afecta a `benchmark()` y al
+  aislamiento del pool. No hay guía oficial de tuning para clientes, así que primero hay que medir.
+- **Varias instancias de Tor gestionadas.** `launch_bridged_tor()` ya levanta un Tor propio;
+  generalizarlo daría paralelismo real más allá de los lanes por credencial SOCKS.
+- **Eventos del controlador.** Suscribirse a `CIRC` / `STREAM` en lugar de consultar, para reaccionar
+  cuando un circuito muere.
+
+### 5. Servicios onion
+
+- Requests a direcciones `.onion` documentadas y testeadas, y servicios onion efímeros para tests.
+  Antes estaba fuera de alcance; se reabre como idea porque no depende de exits.
+
+### 6. Difusión
+
+- Artículo sobre scraping ético con Tor; sumar el proyecto a listas *awesome* de Python y scraping.
+
+## Fuera de alcance
+
+- GUI o app de escritorio, soporte móvil.
+- Cadenas de proxies (Tor → otro proxy).
+- Resolver CAPTCHAs o saltear autenticación: la librería detecta el bloqueo y rota, nada más.
+
+## Decisiones
+
+- **Tor del sistema, no embebido.** La librería controla un Tor ya instalado (o uno que lanza para
+  bridges) en vez de traer su propia implementación: es más liviana y deja el control al usuario.
+- **stem como controlador, por ahora.** Fue la librería oficial y su API es estable, pero ya casi no
+  se mantiene; ver la idea 2.
+- **`socks5h` siempre.** La `h` hace que el DNS se resuelva dentro de Tor; sin ella, las consultas
+  DNS exponen la IP real.
+- **SemVer y Conventional Commits.** `feat` sube la minor, `fix` la patch, y los cambios
+  incompatibles suben la major; la versión la calcula release-please.
