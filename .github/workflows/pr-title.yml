@@ -1,0 +1,33 @@
+name: PR title
+
+# PRs are squash-merged, so the title becomes the commit release-please reads.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  # Started by the release workflow for the release pull request, which does not
+  # trigger `pull_request` (see ci.yml).
+  workflow_dispatch:
+    inputs:
+      title:
+        description: Title of the pull request to check
+        required: true
+        type: string
+
+permissions:
+  pull-requests: read
+
+jobs:
+  conventional:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - if: github.event_name == 'pull_request'
+        uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - if: github.event_name == 'workflow_dispatch'
+        env:
+          TITLE: ${{ inputs.title }}
+        run: |
+          echo "$TITLE"
+          printf '%s' "$TITLE" | grep -Eq '^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([^)]+\))?!?: .+'

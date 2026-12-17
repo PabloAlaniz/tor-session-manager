@@ -44,6 +44,7 @@ Opcional: `uvx pre-commit install` corre ruff y mypy antes de cada commit.
 
 - **Ramas:** creá una rama desde `main` con un nombre descriptivo (`fix/rotacion-timeout`, `feat/pool-async`, `docs/...`).
 - **Commits:** mensajes claros que expliquen el *por qué*, no solo el *qué*.
+- **Título del PR:** en formato [Conventional Commits](https://www.conventionalcommits.org/es/) (`feat: ...`, `fix: ...`, `docs: ...`). Los PRs se mergean con squash, así que el título es el commit que queda en `main` y el que define la próxima versión y el changelog. La CI lo verifica.
 - **Tests:** todo código nuevo o bug corregido viene con su test en `tests/`. Si arreglás un bug, el test debería fallar sin tu fix.
 - **Compatibilidad:** el código tiene que funcionar en Python 3.10.
 - **Dependencias:** evitá sumar dependencias obligatorias; si son necesarias, que sean un extra opcional en `pyproject.toml` (como `async`). Si tocás dependencias, commiteá también el `uv.lock` actualizado.
@@ -61,7 +62,7 @@ PRs chicos y enfocados se revisan más rápido que uno grande que toca muchas co
 
 ## Releases
 
-Las hace el maintainer: se sube la versión en `pyproject.toml` y en `src/tor_session_manager/__init__.py`, se mergea a `main` y se publica un GitHub Release; el workflow `publish.yml` sube el paquete a PyPI. No hace falta que bumpees la versión en tu PR.
+Son automáticas. [release-please](https://github.com/googleapis/release-please) mantiene abierto un PR con la próxima versión y el `CHANGELOG.md`, calculados a partir de los títulos de los PRs mergeados (`feat` sube la minor, `fix` la patch). Cuando el maintainer mergea ese PR, el workflow `publish.yml` crea el tag y el GitHub Release y sube el paquete a PyPI. No bumpees la versión ni edites el changelog en tu PR.
 
 ## ¿Dudas?
 
