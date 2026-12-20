@@ -112,8 +112,8 @@ class _FakeController:
 def test_wait_for_new_ip_rotates_until_changed(monkeypatch):
     controller = _FakeController()
     monkeypatch.setattr(
-        "tor_session_manager.client.Controller.from_port",
-        lambda port: controller,
+        "tor_session_manager.client.open_controller",
+        lambda *args, **kwargs: controller,
     )
     monkeypatch.setattr(time, "sleep", lambda s: None)
 
@@ -129,8 +129,8 @@ def test_wait_for_new_ip_rotates_until_changed(monkeypatch):
 def test_wait_for_new_ip_raises_when_unchanged(monkeypatch):
     controller = _FakeController()
     monkeypatch.setattr(
-        "tor_session_manager.client.Controller.from_port",
-        lambda port: controller,
+        "tor_session_manager.client.open_controller",
+        lambda *args, **kwargs: controller,
     )
     monkeypatch.setattr(time, "sleep", lambda s: None)
     monkeypatch.setattr(TorClient, "get_ip", lambda self: "1.1.1.1")

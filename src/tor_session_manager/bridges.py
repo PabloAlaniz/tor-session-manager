@@ -8,7 +8,7 @@ webtunnel) obfuscate the traffic so it does not look like Tor.
 ``UseBridges``/``Bridge``/``ClientTransportPlugin`` are *launch-time* options —
 they can't be toggled on an already-running Tor over the control port — so this
 module parses/validates bridge lines and launches a managed Tor with the right
-config via ``stem.process.launch_tor_with_config``.
+config via :func:`tor_session_manager.control.launch_tor`.
 
 The pluggable-transport binaries (obfs4proxy, snowflake-client, …) are not
 bundled; they are resolved from PATH (or passed explicitly).
@@ -19,6 +19,7 @@ import re
 import shutil
 from dataclasses import dataclass
 
+from .control import launch_tor
 from .exceptions import BridgeConfigError
 
 logger = logging.getLogger(__name__)
@@ -205,11 +206,12 @@ def launch_bridged_tor(
         take_ownership: If True, Tor exits when this process does.
 
     Returns:
-        The launched Tor ``subprocess.Popen`` (from stem).
+        The launched Tor ``subprocess.Popen``.
 
     Raises:
         BridgeConfigError: If the bridge config is invalid or a PT binary is
             missing.
+        OSError: If Tor fails to start or does not bootstrap within ``timeout``.
     """
     config: dict[str, str | list[str]] = {
         "SocksPort": str(socks_port),
@@ -224,10 +226,8 @@ def launch_bridged_tor(
     if extra_config:
         config.update(extra_config)
 
-    import stem.process
-
     logger.info("Launching bridged Tor with %d bridge(s)", len(config["Bridge"]))
-    return stem.process.launch_tor_with_config(
+    return launch_tor(
         config=config,
         tor_cmd=tor_cmd,
         timeout=timeout,

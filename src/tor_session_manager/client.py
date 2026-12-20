@@ -9,11 +9,10 @@ import time
 from contextlib import contextmanager
 
 import requests
-from stem import Signal
-from stem.control import Controller
 
 from .blocking import detect_block
 from .circuits import CircuitInfo, parse_circuit
+from .control import check_backend, open_controller
 from .exceptions import (
     BlockedResponseError,
     IPFetchError,
@@ -64,6 +63,7 @@ class TorClient:
         rotate_delay: float = DEFAULT_ROTATE_DELAY,
         rotate_headers: bool = False,
         rate_limit: float | None = None,
+        control_backend: str = "native",
     ):
         """
         Initialize the Tor client.
@@ -77,11 +77,14 @@ class TorClient:
                 :meth:`request` (default: False)
             rate_limit: If set, minimum seconds between requests per host, with
                 adaptive backoff on 429/503 (default: None, no pacing)
+            control_backend: ``"native"`` (default) uses the built-in control
+                port client; ``"stem"`` uses stem, which must be installed
         """
         self.control_port = control_port
         self.socks_port = socks_port
         self.password = password
         self.rotate_delay = rotate_delay
+        self.control_backend = check_backend(control_backend)
         self._session: requests.Session | None = None
 
         self._header_rotator = None
@@ -124,15 +127,14 @@ class TorClient:
         }
         return session
 
-    def _get_controller(self) -> Controller:
+    def _get_controller(self):
         """Get an authenticated Tor controller connection."""
         try:
-            controller = Controller.from_port(port=self.control_port)
-            if self.password:
-                controller.authenticate(password=self.password)
-            else:
-                controller.authenticate()
-            return controller
+            return open_controller(
+                self.control_port, self.password, backend=self.control_backend
+            )
+        except TorConnectionError:
+            raise
         except Exception as e:
             raise TorConnectionError(f"Failed to connect to Tor controller: {e}") from e
 
@@ -168,7 +170,7 @@ class TorClient:
         logger.info("Requesting new Tor identity...")
         try:
             with self._get_controller() as controller:
-                controller.signal(Signal.NEWNYM)
+                controller.signal("NEWNYM")
                 logger.debug("NEWNYM signal sent successfully")
         except TorConnectionError:
             raise

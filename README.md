@@ -125,8 +125,17 @@ TorClient(
     socks_port: int = 9050,      # Puerto proxy SOCKS de Tor  
     password: str = None,        # Password del puerto de control (si no usás cookie auth)
     rotate_delay: float = 2.0,   # Segundos de espera después de rotar
+    rotate_headers: bool = False,  # Rotar perfiles de headers de navegador en request()
+    rate_limit: float = None,    # Segundos mínimos entre requests al mismo host
+    control_backend: str = "native",  # "native" o "stem" (requiere stem instalado)
 )
 ```
+
+> 🎛️ **Controlador propio:** el puerto de control se maneja con un cliente propio, sin
+> dependencias (autenticación NULL, password, `SAFECOOKIE` y `COOKIE`; `GETINFO`, `SIGNAL`,
+> `SETCONF`/`RESETCONF`). `control_backend="stem"` mantiene la implementación anterior basada en
+> stem mientras el cliente nuevo se asienta. Para usarlo directo, incluso desde asyncio, está
+> `tor_session_manager.control` (`Controller`, `AsyncController`, `launch_tor`).
 
 **Métodos:**
 
@@ -445,7 +454,7 @@ en el historial del shell o la lista de procesos.
 `health`, y agrega `checks` y `errors`. Cada check usa `ok`, `failed` o `not_checked`:
 
 - `controller`: conexión al puerto de control.
-- `authentication`: autenticación con Stem; falla de credenciales distinguida de conexión.
+- `authentication`: autenticación en el puerto de control; falla de credenciales distinguida de conexión.
 - `bootstrap`: progreso informado por Tor; debe alcanzar 100%.
 - `socks`: el listener local responde al saludo SOCKS5 sin autenticación.
 - `connectivity`: un checker público devuelve una IP válida a través del SOCKS configurado.
@@ -504,6 +513,10 @@ with client.rotated_session():
 | `AllIPCheckersFailedError` | Fallaron todos los servicios de checkeo de IP (subclase de `IPFetchError`) |
 | `BlockedResponseError` | La respuesta siguió bloqueada tras agotar las rotaciones de exit |
 | `BridgeConfigError` | Bridge line inválida o binario de pluggable transport faltante |
+| `ControllerError` | Base de los errores del puerto de control (subclase de `TorConnectionError`) |
+| `ControlSocketError` | Conexión caída, timeout, o el puerto no habla el protocolo de control |
+| `ControlAuthError` | Tor rechazó la autenticación, o no hay un método de autenticación usable |
+| `ControlReplyError` | Tor respondió un comando con error; el código queda en `.code` |
 
 ## ⚙️ Cómo Funciona
 
@@ -520,7 +533,8 @@ Tu código  →  TorClient  →  Tor Proxy (SOCKS5)  →  Internet
 
 1. **Proxy SOCKS5** (puerto 9050): Tu tráfico HTTP/HTTPS pasa por acá para salir a través de Tor
 2. **Puerto de Control** (puerto 9051): Permite enviar comandos a Tor (como rotar circuitos)
-3. **TorClient**: Maneja la autenticación y envía señales al controlador
+3. **TorClient**: Maneja la autenticación y envía señales al controlador, con el cliente de
+   control propio de `tor_session_manager.control`
 
 ### Flujo de Rotación
 

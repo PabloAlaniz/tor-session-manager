@@ -112,11 +112,15 @@ def parse_circuit(controller, circuit) -> CircuitInfo:
         else:
             path.append(RelayInfo(fingerprint=fingerprint, nickname=nickname))
 
+    created = getattr(circuit, "created", None)
+    if created is not None and not isinstance(created, str):
+        created = created.isoformat()  # stem hands back a datetime
+
     return CircuitInfo(
         id=circuit.id,
         status=circuit.status,
         purpose=getattr(circuit, "purpose", None),
         path=path,
         build_flags=getattr(circuit, "build_flags", None),
-        created=getattr(circuit, "created", None),
+        created=created,
     )

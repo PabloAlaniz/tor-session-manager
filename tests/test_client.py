@@ -30,24 +30,20 @@ class _FakeController:
 
 
 def test_is_ready_true(monkeypatch):
-    def fake_from_port(port):
+    def fake_from_port(*args, **kwargs):
         return _FakeController("NOTICE BOOTSTRAP PROGRESS=100 TAG=done")
 
-    monkeypatch.setattr(
-        "tor_session_manager.client.Controller.from_port", fake_from_port
-    )
+    monkeypatch.setattr("tor_session_manager.client.open_controller", fake_from_port)
 
     client = TorClient()
     assert client.is_ready() is True
 
 
 def test_is_ready_false_when_not_bootstrapped(monkeypatch):
-    def fake_from_port(port):
+    def fake_from_port(*args, **kwargs):
         return _FakeController("NOTICE BOOTSTRAP PROGRESS=50 TAG=loading")
 
-    monkeypatch.setattr(
-        "tor_session_manager.client.Controller.from_port", fake_from_port
-    )
+    monkeypatch.setattr("tor_session_manager.client.open_controller", fake_from_port)
 
     client = TorClient()
     assert client.is_ready() is False
@@ -56,7 +52,7 @@ def test_is_ready_false_when_not_bootstrapped(monkeypatch):
 def test_rotate_sends_newnym_and_sleeps(monkeypatch):
     controller = _FakeController()
 
-    def fake_from_port(port):
+    def fake_from_port(*args, **kwargs):
         return controller
 
     slept = {"seconds": None}
@@ -64,9 +60,7 @@ def test_rotate_sends_newnym_and_sleeps(monkeypatch):
     def fake_sleep(seconds):
         slept["seconds"] = seconds
 
-    monkeypatch.setattr(
-        "tor_session_manager.client.Controller.from_port", fake_from_port
-    )
+    monkeypatch.setattr("tor_session_manager.client.open_controller", fake_from_port)
     monkeypatch.setattr(time, "sleep", fake_sleep)
 
     client = TorClient(rotate_delay=1.23)
@@ -122,12 +116,10 @@ def test_rotate_and_get_ip_integration_with_mocks(monkeypatch):
     # Ensure the convenience function wires things together.
     controller = _FakeController("PROGRESS=100")
 
-    def fake_from_port(port):
+    def fake_from_port(*args, **kwargs):
         return controller
 
-    monkeypatch.setattr(
-        "tor_session_manager.client.Controller.from_port", fake_from_port
-    )
+    monkeypatch.setattr("tor_session_manager.client.open_controller", fake_from_port)
 
     class _Resp:
         def raise_for_status(self):

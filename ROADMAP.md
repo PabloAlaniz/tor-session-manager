@@ -61,11 +61,11 @@ Sin fechas ni compromiso: es la lista de lo que vale la pena evaluar, ordenada p
 
 ### 2. El controlador: dejar de depender solo de stem
 
-- **Abstraer el control-plane.** stem figura como "mostly unmaintained" en su propia man page
-  (enero de 2026) y ya emite `DeprecationWarning` en los tests. Una interfaz interna chica
-  (autenticar, `NEWNYM`, `GETINFO`, `SETCONF`) permitiría cambiar de backend sin tocar la API pública.
-- **Evaluar [aiostem](https://pypi.org/project/aiostem/)** como backend asyncio: hoy `TorClientAsync`
-  delega el control en `asyncio.to_thread`. Requiere Python 3.10+ y Tor 0.4.5+, que ya cumplimos.
+- **Hecho: controlador propio.** `tor_session_manager.control` habla el protocolo de control con la
+  stdlib, en sync y asyncio, y lanza Tor para bridges. stem queda como backend opcional
+  (`control_backend="stem"`). Falta: retirar el backend stem cuando el propio tenga uso real.
+- **Descartado: [aiostem](https://pypi.org/project/aiostem/).** Solo async y arrastra `pydantic` y
+  `cryptography`, más pesado que el problema.
 - **Seguir a [Arti](https://blog.torproject.org/arti_2_6_0_released/).** El cliente en Rust del Tor
   Project va por la serie 2.x y su interfaz RPC sigue en desarrollo; todavía no reemplaza al
   control port de C Tor. Cuando madure, sería un segundo backend.
