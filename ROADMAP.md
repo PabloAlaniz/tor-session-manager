@@ -52,8 +52,9 @@ Sin fechas ni compromiso: es la lista de lo que vale la pena evaluar, ordenada p
 
 ### 1. Confiabilidad de lo que ya existe
 
-- **Test contra Tor real en la CI.** Hoy todo está mockeado. Un job semanal que instale Tor y
-  ejercite rotación, `get_ip()` y el pool detectaría roturas que los mocks no ven.
+- **Hecho: test contra Tor real en la CI.** `tests/integration` corre contra el binario `tor`: el
+  puerto de control (sin red) en cada PR, y la red real (IP, rotación, circuitos, pool, async,
+  impersonate) en un workflow semanal, `tor-network.yml`.
 - **`mypy --strict`.** Quedan funciones sin anotar; el paquete ya declara `py.typed`.
 - **Métricas de rotación.** Tiempo y tasa de éxito por rotación, expuestos igual que `CircuitHealth`.
 - **`examples/` y un `docker-compose` con Tor preconfigurado**, para probar sin tocar el `torrc` propio.

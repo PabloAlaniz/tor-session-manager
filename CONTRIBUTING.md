@@ -25,7 +25,16 @@ cd tor-session-manager
 uv sync --all-extras             # crea .venv con las dependencias de uv.lock
 ```
 
-**No hace falta tener Tor corriendo para los tests:** el controller, el proxy y la red están mockeados. Tor solo es necesario para probar a mano contra la red real (ver *Prerequisitos* en el README).
+**No hace falta tener Tor corriendo para los tests:** corren contra un puerto de control y un proxy SOCKS5 falsos, sobre sockets locales, sin tocar la red.
+
+Los tests de `tests/integration` usan el binario `tor` de verdad y son opcionales:
+
+```bash
+TSM_TOR_INTEGRATION=1 uv run pytest tests/integration                     # puerto de control, sin red
+TSM_TOR_INTEGRATION=1 TSM_TOR_NETWORK=1 uv run pytest tests/integration   # además, la red Tor real
+```
+
+La CI corre el primero en cada PR y el segundo una vez por semana (`tor-network.yml`).
 
 ## Checks locales
 
