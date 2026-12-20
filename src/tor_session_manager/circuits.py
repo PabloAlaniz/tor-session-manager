@@ -13,7 +13,7 @@ from dataclasses import asdict, dataclass, field
 logger = logging.getLogger(__name__)
 
 
-@dataclass
+@dataclass(slots=True)
 class RelayInfo:
     """A single relay (hop) in a Tor circuit."""
 
@@ -23,7 +23,7 @@ class RelayInfo:
     country: str | None = None
 
 
-@dataclass
+@dataclass(slots=True)
 class CircuitInfo:
     """A snapshot of a Tor circuit and its relays."""
 

@@ -28,41 +28,6 @@ from .quality import CircuitHealth, measure_latency, measure_throughput
 logger = logging.getLogger(__name__)
 
 
-def _retry_with_backoff(fn, attempts: int = 4, base_delay: float = 2.0):
-    """
-    Call ``fn`` retrying transient failures with exponential backoff.
-
-    Waits ``base_delay * 2**i`` seconds between attempts (2, 4, 8, 16 ...).
-    Re-raises the last exception if all attempts fail.
-
-    Args:
-        fn: Zero-argument callable to execute.
-        attempts: Maximum number of attempts (default: 4).
-        base_delay: Base delay in seconds for the backoff (default: 2.0).
-
-    Returns:
-        Whatever ``fn`` returns on the first success.
-    """
-    last_exc: Exception | None = None
-    for i in range(attempts):
-        try:
-            return fn()
-        except Exception as e:  # noqa: BLE001 - retried and re-raised below
-            last_exc = e
-            if i < attempts - 1:
-                delay = base_delay * (2**i)
-                logger.debug(
-                    "Attempt %d/%d failed (%s); retrying in %.1fs",
-                    i + 1,
-                    attempts,
-                    e,
-                    delay,
-                )
-                time.sleep(delay)
-    assert last_exc is not None
-    raise last_exc
-
-
 class TorClient:
     """
     A client for managing Tor sessions and rotating circuits.

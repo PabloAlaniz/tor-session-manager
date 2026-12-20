@@ -34,8 +34,8 @@ KNOWN_TRANSPORTS: dict[str, str] = {
     "conjure": "conjure-client",
 }
 
-_FINGERPRINT_RE = re.compile(r"^[A-Fa-f0-9]{40}$")
-_ADDRESS_RE = re.compile(r"^\[?[0-9A-Fa-f.:]+\]?:\d+$")
+_FINGERPRINT_RE = re.compile(r"[A-Fa-f0-9]{40}")
+_ADDRESS_RE = re.compile(r"\[?[0-9A-Fa-f.:]+\]?:\d+")
 
 
 @dataclass
@@ -77,18 +77,18 @@ def parse_bridge_line(line: str) -> Bridge:
 
     transport: str | None = None
     # A leading token that is not an address is the transport name.
-    if not _ADDRESS_RE.match(tokens[0]):
+    if not _ADDRESS_RE.fullmatch(tokens[0]):
         transport = tokens[0]
         tokens = tokens[1:]
 
-    if not tokens or not _ADDRESS_RE.match(tokens[0]):
+    if not tokens or not _ADDRESS_RE.fullmatch(tokens[0]):
         raise BridgeConfigError(f"No valid address found in bridge line: {line!r}")
 
     address = tokens[0]
     tokens = tokens[1:]
 
     fingerprint: str | None = None
-    if tokens and _FINGERPRINT_RE.match(tokens[0]):
+    if tokens and _FINGERPRINT_RE.fullmatch(tokens[0]):
         fingerprint = tokens[0].upper()
         tokens = tokens[1:]
 

@@ -29,7 +29,7 @@ uv sync --all-extras             # crea .venv con las dependencias de uv.lock
 
 ## Checks locales
 
-Son los mismos que corre la CI (`.github/workflows/ci.yml`, Python 3.10 a 3.14):
+Son los mismos que corre la CI (`.github/workflows/ci.yml`, Python 3.10 a 3.15):
 
 ```bash
 uv run pytest --cov=tor_session_manager --cov-report=term-missing   # tests

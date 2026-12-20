@@ -18,7 +18,7 @@ from dataclasses import asdict, dataclass
 logger = logging.getLogger(__name__)
 
 
-@dataclass
+@dataclass(slots=True)
 class CircuitHealth:
     """A snapshot of measured circuit quality."""
 

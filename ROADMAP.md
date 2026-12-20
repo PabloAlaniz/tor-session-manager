@@ -38,7 +38,7 @@ En PyPI están publicadas la 1.0.0 y la 1.10.0; las versiones intermedias fueron
 
 ### Proyecto e infraestructura (v1.11)
 
-- Python 3.10 a 3.14 (se quitó 3.9), layout `src/`, uv + `uv.lock`, hatchling.
+- Python 3.10 a 3.15 (se quitó 3.9), layout `src/`, uv + `uv.lock`, hatchling.
 - ruff (formato y lint) y mypy en la CI; coverage mínimo de 90 % (hoy 95 %).
 - Releases automáticas con release-please y publicación en PyPI por trusted publishing.
 - Renovate con el preset compartido; CodeQL, OpenSSF Scorecard y dependency review.

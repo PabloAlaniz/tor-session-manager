@@ -11,7 +11,7 @@ Pure helpers, testable without a running Tor daemon.
 
 import re
 
-_COUNTRY_RE = re.compile(r"^[a-z]{2}$")
+_COUNTRY_RE = re.compile(r"[a-z]{2}")
 
 
 def normalize_country(cc: str) -> str:
@@ -28,7 +28,7 @@ def normalize_country(cc: str) -> str:
         ValueError: If ``cc`` is not a 2-letter alphabetic code.
     """
     normalized = (cc or "").strip().lower()
-    if not _COUNTRY_RE.match(normalized):
+    if not _COUNTRY_RE.fullmatch(normalized):
         raise ValueError(f"Invalid country code: {cc!r} (expected 2 letters)")
     return normalized
 

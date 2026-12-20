@@ -3,7 +3,7 @@ import time
 import pytest
 import requests
 
-from tor_session_manager.client import TorClient, _retry_with_backoff
+from tor_session_manager.client import TorClient
 from tor_session_manager.exceptions import (
     AllIPCheckersFailedError,
     TorSessionError,
@@ -87,30 +87,6 @@ def test_fetch_ip_rejects_garbage_and_falls_through():
         }
     )
     assert fetch_ip_with_fallback(session, timeout=5) == "9.9.9.9"
-
-
-def test_retry_with_backoff_succeeds_after_failures(monkeypatch):
-    monkeypatch.setattr(time, "sleep", lambda s: None)
-    calls = {"n": 0}
-
-    def flaky():
-        calls["n"] += 1
-        if calls["n"] < 3:
-            raise ValueError("transient")
-        return "ok"
-
-    assert _retry_with_backoff(flaky, attempts=4, base_delay=0.01) == "ok"
-    assert calls["n"] == 3
-
-
-def test_retry_with_backoff_reraises_last(monkeypatch):
-    monkeypatch.setattr(time, "sleep", lambda s: None)
-
-    def always_fail():
-        raise ValueError("nope")
-
-    with pytest.raises(ValueError):
-        _retry_with_backoff(always_fail, attempts=3, base_delay=0.01)
 
 
 class _FakeController:
