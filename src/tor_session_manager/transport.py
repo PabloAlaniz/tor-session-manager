@@ -1,0 +1,135 @@
+"""
+HTTP clients routed through Tor.
+
+Every HTTP client the library creates comes from here, so the routing policy
+lives in one place:
+
+- All traffic goes to Tor's SOCKS port with ``socks5h``: the hostname is sent
+  to the proxy and resolved by the exit, never by the local resolver.
+- ``trust_env=False``: ``HTTP(S)_PROXY``, ``ALL_PROXY``, ``NO_PROXY``, ``.netrc``
+  and ``SSL_CERT_FILE``/``SSL_CERT_DIR`` cannot change where traffic goes or
+  what it carries.
+- Redirects are followed by the same client, so they stay on the proxy too.
+
+With ``impersonate`` (the optional ``[impersonate]`` extra) the client is a
+``curl_cffi`` session instead, which reproduces a real browser's TLS and HTTP/2
+fingerprint. The same policy applies: ``socks5h``, ``trust_env=False``, and
+libcurl's own ``NO_PROXY`` lookup pinned to "no exceptions".
+"""
+
+import ssl
+from typing import Any, cast
+from urllib.parse import quote
+
+import httpx
+
+# What ``verify`` accepts: True (system CAs via certifi), a CA bundle path, or an
+# ``ssl.SSLContext``. Disabling verification is possible but never the default.
+Verify = bool | str | ssl.SSLContext
+
+SOCKS_HOST = "127.0.0.1"
+
+# Request keywords that would re-route a request away from Tor.
+FORBIDDEN_REQUEST_KWARGS = frozenset({"proxies", "proxy", "mounts", "transport"})
+
+
+def proxy_url(
+    socks_port: int, username: str | None = None, password: str | None = None
+) -> str:
+    """The ``socks5h://`` URL for Tor's SOCKS port, optionally with credentials.
+
+    Distinct credentials make Tor (``IsolateSOCKSAuth``, on by default) use a
+    distinct circuit.
+    """
+    auth = ""
+    if username is not None:
+        auth = quote(username, safe="") + ":" + quote(password or "", safe="") + "@"
+    return f"socks5h://{auth}{SOCKS_HOST}:{socks_port}"
+
+
+def proxies_dict(url: str) -> dict[str, str]:
+    """A ``{"http": url, "https": url}`` mapping, the shape requests expects."""
+    return {"http": url, "https": url}
+
+
+def reject_proxy_overrides(kwargs: dict, owner: str) -> None:
+    overrides = FORBIDDEN_REQUEST_KWARGS.intersection(kwargs)
+    if overrides:
+        raise ValueError(
+            f"{owner} does not allow proxy overrides ({', '.join(sorted(overrides))})"
+        )
+
+
+_IMPERSONATE_HINT = (
+    "impersonate requires the optional extra: "
+    "pip install 'tor-session-manager[impersonate]'"
+)
+
+
+def _curl_session(kind: str, proxy: str, verify: Verify, impersonate: str) -> Any:
+    """A curl_cffi ``Session`` or ``AsyncSession`` routed through ``proxy``."""
+    try:
+        from curl_cffi import CurlOpt
+        from curl_cffi import requests as curl_requests
+    except ImportError as error:
+        raise ImportError(_IMPERSONATE_HINT) from error
+    if isinstance(verify, ssl.SSLContext):
+        raise ValueError("impersonate accepts verify=True/False or a CA bundle path")
+    return getattr(curl_requests, kind)(
+        proxy=proxy,
+        impersonate=impersonate,
+        verify=verify,
+        trust_env=False,
+        allow_redirects=True,
+        # libcurl reads NO_PROXY from the environment on its own; an explicit
+        # empty list means no host ever bypasses the proxy.
+        curl_options={CurlOpt.NOPROXY: b""},
+    )
+
+
+def make_client(
+    proxy: str, verify: Verify = True, impersonate: str | None = None
+) -> httpx.Client:
+    """A blocking client whose every request goes through ``proxy``.
+
+    With ``impersonate`` (e.g. ``"chrome"``) it is a ``curl_cffi`` session with
+    the same core API (``get``, ``request``, ``close``) and responses.
+    """
+    if impersonate:
+        # Same core API and responses; typed as httpx for the common surface.
+        return cast(httpx.Client, _curl_session("Session", proxy, verify, impersonate))
+    return httpx.Client(
+        proxy=proxy, verify=verify, trust_env=False, follow_redirects=True
+    )
+
+
+def make_async_client(
+    proxy: str, verify: Verify = True, impersonate: str | None = None
+) -> httpx.AsyncClient:
+    """An asyncio client whose every request goes through ``proxy``."""
+    if impersonate:
+        return cast(
+            httpx.AsyncClient,
+            _curl_session("AsyncSession", proxy, verify, impersonate),
+        )
+    return httpx.AsyncClient(
+        proxy=proxy, verify=verify, trust_env=False, follow_redirects=True
+    )
+
+
+def adapt_request_kwargs(kwargs: dict, impersonate: str | None) -> dict:
+    """Accept the httpx spelling of the common options on a curl_cffi session."""
+    if not impersonate:
+        return kwargs
+    kwargs = dict(kwargs)
+    if "follow_redirects" in kwargs:
+        kwargs["allow_redirects"] = kwargs.pop("follow_redirects")
+    if "content" in kwargs:
+        kwargs["data"] = kwargs.pop("content")
+    return kwargs
+
+
+async def aclose(session: Any) -> None:
+    """Close an httpx (``aclose``) or curl_cffi (``close``) async session."""
+    close = getattr(session, "aclose", None) or session.close
+    await close()

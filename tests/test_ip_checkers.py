@@ -1,9 +1,9 @@
 import time
 
+import httpx
 import pytest
-import requests
 
-from tor_session_manager.client import TorClient, _retry_with_backoff
+from tor_session_manager.client import TorClient
 from tor_session_manager.exceptions import (
     AllIPCheckersFailedError,
     TorSessionError,
@@ -19,7 +19,7 @@ class _Resp:
 
     def raise_for_status(self):
         if self._raise_status:
-            raise requests.HTTPError("bad status")
+            raise RuntimeError("bad status")
 
     def json(self):
         return self._json
@@ -53,7 +53,7 @@ def test_fetch_ip_uses_first_checker():
 def test_fetch_ip_falls_back_to_second_checker():
     session = _ScriptedSession(
         {
-            "https://api.ipify.org/?format=json": requests.ConnectionError("down"),
+            "https://api.ipify.org/?format=json": httpx.ConnectError("down"),
             "https://ifconfig.me/ip": _Resp(text="5.6.7.8\n"),
         }
     )
@@ -69,7 +69,7 @@ def test_fetch_ip_all_fail_raises():
 
     def always_raise(url, timeout=None):
         session.calls.append(url)
-        raise requests.ConnectionError("no network")
+        raise httpx.ConnectError("no network")
 
     session.get = always_raise  # type: ignore[assignment]
 
@@ -87,30 +87,6 @@ def test_fetch_ip_rejects_garbage_and_falls_through():
         }
     )
     assert fetch_ip_with_fallback(session, timeout=5) == "9.9.9.9"
-
-
-def test_retry_with_backoff_succeeds_after_failures(monkeypatch):
-    monkeypatch.setattr(time, "sleep", lambda s: None)
-    calls = {"n": 0}
-
-    def flaky():
-        calls["n"] += 1
-        if calls["n"] < 3:
-            raise ValueError("transient")
-        return "ok"
-
-    assert _retry_with_backoff(flaky, attempts=4, base_delay=0.01) == "ok"
-    assert calls["n"] == 3
-
-
-def test_retry_with_backoff_reraises_last(monkeypatch):
-    monkeypatch.setattr(time, "sleep", lambda s: None)
-
-    def always_fail():
-        raise ValueError("nope")
-
-    with pytest.raises(ValueError):
-        _retry_with_backoff(always_fail, attempts=3, base_delay=0.01)
 
 
 class _FakeController:
@@ -136,8 +112,8 @@ class _FakeController:
 def test_wait_for_new_ip_rotates_until_changed(monkeypatch):
     controller = _FakeController()
     monkeypatch.setattr(
-        "tor_session_manager.client.Controller.from_port",
-        lambda port: controller,
+        "tor_session_manager.client.open_controller",
+        lambda *args, **kwargs: controller,
     )
     monkeypatch.setattr(time, "sleep", lambda s: None)
 
@@ -153,8 +129,8 @@ def test_wait_for_new_ip_rotates_until_changed(monkeypatch):
 def test_wait_for_new_ip_raises_when_unchanged(monkeypatch):
     controller = _FakeController()
     monkeypatch.setattr(
-        "tor_session_manager.client.Controller.from_port",
-        lambda port: controller,
+        "tor_session_manager.client.open_controller",
+        lambda *args, **kwargs: controller,
     )
     monkeypatch.setattr(time, "sleep", lambda s: None)
     monkeypatch.setattr(TorClient, "get_ip", lambda self: "1.1.1.1")

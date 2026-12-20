@@ -9,24 +9,10 @@ proxied IP checker.
 import re
 import socket
 
-from stem import SocketError
-from stem.connection import AuthenticationFailure, IncorrectSocketType
-from stem.control import Controller
-from stem.socket import ControlPort
+from .control import Controller
+from .exceptions import ControlAuthError
 
 DIAGNOSTIC_TIMEOUT = 3.0
-
-
-class _DiagnosticControlPort(ControlPort):
-    """Stem's default control socket has no timeout; bound this short probe."""
-
-    def _make_socket(self):
-        try:
-            return socket.create_connection(
-                (self.address, self.port), timeout=DIAGNOSTIC_TIMEOUT
-            )
-        except OSError as error:
-            raise SocketError(str(error)) from error
 
 
 def _check(status, message=None, **details):
@@ -47,7 +33,9 @@ def error_message(error, password=None):
 
 def _check_controller(client, checks):
     try:
-        controller = Controller(_DiagnosticControlPort(port=client.control_port))
+        controller = Controller.from_port(
+            port=client.control_port, timeout=DIAGNOSTIC_TIMEOUT
+        )
     except Exception as error:
         checks["controller"] = _check("failed", error_message(error, client.password))
         return
@@ -55,26 +43,15 @@ def _check_controller(client, checks):
     checks["controller"] = _check("ok")
     try:
         try:
-            if client.password:
-                controller.authenticate(password=client.password)
-            else:
-                controller.authenticate()
-        except AuthenticationFailure as error:
-            # Stem also wraps protocol/transport errors in AuthenticationFailure.
-            # Those do not establish that authentication itself was rejected.
-            failed_stage = (
-                "controller"
-                if isinstance(error, IncorrectSocketType)
-                or isinstance(error.__context__, SocketError)
-                or not controller.is_alive()
-                else "authentication"
-            )
-            checks[failed_stage] = _check(
+            controller.authenticate(client.password)
+        except ControlAuthError as error:
+            checks["authentication"] = _check(
                 "failed", error_message(error, client.password)
             )
             return
         except Exception as error:
-            # A lost control connection does not establish bad credentials.
+            # A lost connection, a timeout or a listener that does not speak the
+            # control protocol does not establish bad credentials.
             checks["controller"] = _check(
                 "failed", error_message(error, client.password)
             )

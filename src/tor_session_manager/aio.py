@@ -1,45 +1,46 @@
 """
 Async Tor client for concurrent scraping.
 
-``TorClientAsync`` mirrors the sync :class:`TorClient` but runs the data plane
-(get_ip, request, benchmark, parallel fetching) on ``aiohttp``, enabling
-concurrent requests through Tor. The control plane (rotate, readiness, exit
-selection) stays on the synchronous ``stem`` client and is exposed via
-``asyncio.to_thread`` wrappers.
-
-Requires the ``[async]`` extra: ``pip install tor-session-manager[async]``.
+``TorClientAsync`` mirrors the sync :class:`TorClient` on asyncio: requests go
+through an ``httpx.AsyncClient`` routed over Tor, and control operations
+(readiness, rotation, exit selection) use the asyncio control-port client, with
+no worker threads.
 """
 
 import asyncio
 import logging
-import statistics
 import time
-from dataclasses import dataclass, field
+from typing import Self
 
-import aiohttp
-from aiohttp_socks import ProxyConnector
+import httpx
 
 from .blocking import detect_block
 from .client import TorClient
-from .exceptions import AllIPCheckersFailedError, BlockedResponseError
-from .ip_checkers import IP_CHECKERS, _normalize_ip
-from .quality import CircuitHealth
+from .control import open_async_controller
+from .exceptions import (
+    AllIPCheckersFailedError,
+    BlockedResponseError,
+    TorConnectionError,
+    TorNotReadyError,
+    TorSessionError,
+)
+from .exits import format_exit_nodes
+from .ip_checkers import fetch_ip_with_fallback_async
+from .quality import CircuitHealth, measure_latency_async, measure_throughput_async
+from .transport import (
+    Verify,
+    aclose,
+    adapt_request_kwargs,
+    make_async_client,
+    proxy_url,
+    reject_proxy_overrides,
+)
 
 logger = logging.getLogger(__name__)
 
-
-@dataclass
-class AsyncResponse:
-    """A fully-read response snapshot from :class:`TorClientAsync`.
-
-    Exposes ``status_code``/``headers``/``text`` so it plugs straight into
-    :func:`tor_session_manager.blocking.detect_block`.
-    """
-
-    status_code: int
-    headers: dict = field(default_factory=dict)
-    text: str = ""
-    content: bytes = b""
+# Responses are plain ``httpx.Response`` objects, the same type the sync client
+# returns. The old name stays importable.
+AsyncResponse = httpx.Response
 
 
 class TorClientAsync:
@@ -52,6 +53,11 @@ class TorClientAsync:
         ...     responses = await client.gather_requests(urls)
     """
 
+    IP_CHECK_TIMEOUT = TorClient.IP_CHECK_TIMEOUT
+    DEFAULT_LATENCY_URL = TorClient.DEFAULT_LATENCY_URL
+    DEFAULT_THROUGHPUT_URL = TorClient.DEFAULT_THROUGHPUT_URL
+    DEFAULT_MEASURE_TIMEOUT = TorClient.DEFAULT_MEASURE_TIMEOUT
+
     def __init__(
         self,
         control_port: int = TorClient.DEFAULT_CONTROL_PORT,
@@ -59,32 +65,32 @@ class TorClientAsync:
         password: str | None = None,
         rotate_delay: float = TorClient.DEFAULT_ROTATE_DELAY,
         max_concurrency: int = 10,
+        verify: Verify = True,
+        impersonate: str | None = None,
     ):
-        self._sync = TorClient(
-            control_port=control_port,
-            socks_port=socks_port,
-            password=password,
-            rotate_delay=rotate_delay,
-        )
+        self.control_port = control_port
         self.socks_port = socks_port
+        self.password = password
+        self.rotate_delay = rotate_delay
         self.max_concurrency = max_concurrency
-        self._session: aiohttp.ClientSession | None = None
+        self.verify = verify
+        self.impersonate = impersonate
+        self._session: httpx.AsyncClient | None = None
 
     # -- lifecycle ------------------------------------------------------------
 
-    def _new_session(self) -> aiohttp.ClientSession:
-        # rdns=True routes DNS resolution through Tor (equivalent to socks5h),
-        # avoiding DNS leaks. aiohttp_socks does not accept the socks5h scheme.
-        connector = ProxyConnector.from_url(
-            f"socks5://127.0.0.1:{self.socks_port}", rdns=True
+    @property
+    def proxy_url(self) -> str:
+        """The ``socks5h://`` URL of Tor's SOCKS port."""
+        return proxy_url(self.socks_port)
+
+    def _new_session(self) -> httpx.AsyncClient:
+        return make_async_client(
+            self.proxy_url, verify=self.verify, impersonate=self.impersonate
         )
-        return aiohttp.ClientSession(connector=connector, trust_env=False)
 
-    async def __aenter__(self) -> "TorClientAsync":
-        ready = await asyncio.to_thread(self._sync.is_ready)
-        if not ready:
-            from .exceptions import TorNotReadyError
-
+    async def __aenter__(self) -> Self:
+        if not await self.is_ready():
             raise TorNotReadyError(
                 "Tor is not ready. Ensure Tor is running and configured correctly."
             )
@@ -93,10 +99,10 @@ class TorClientAsync:
 
     async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
         if self._session is not None:
-            await self._session.close()
+            await aclose(self._session)
             self._session = None
 
-    def _require_session(self) -> aiohttp.ClientSession:
+    def _require_session(self) -> httpx.AsyncClient:
         if self._session is None:
             raise RuntimeError(
                 "TorClientAsync must be used as an async context manager "
@@ -104,26 +110,49 @@ class TorClientAsync:
             )
         return self._session
 
-    # -- control plane (delegated to the sync client via threads) ------------
+    # -- control plane --------------------------------------------------------
+
+    async def _controller(self):
+        try:
+            return await open_async_controller(self.control_port, self.password)
+        except TorConnectionError:
+            raise
+        except Exception as e:
+            raise TorConnectionError(f"Failed to connect to Tor controller: {e}") from e
 
     async def is_ready(self) -> bool:
-        return await asyncio.to_thread(self._sync.is_ready)
+        """True if Tor is reachable and fully bootstrapped."""
+        try:
+            async with await self._controller() as controller:
+                status = await controller.get_info("status/bootstrap-phase")
+                return "PROGRESS=100" in status
+        except Exception as e:  # noqa: BLE001 - readiness is a yes/no answer
+            logger.debug("Tor readiness check failed: %s", e)
+            return False
 
     async def rotate(self) -> None:
-        await asyncio.to_thread(self._sync.rotate)
-
-    async def set_exit_country(self, country: str, strict: bool = True) -> None:
-        await asyncio.to_thread(self._sync.set_exit_country, country, strict)
+        """Request a new circuit (NEWNYM) and wait ``rotate_delay`` seconds."""
+        async with await self._controller() as controller:
+            await controller.signal("NEWNYM")
+        await asyncio.sleep(self.rotate_delay)
 
     async def set_exit_nodes(
-        self, countries=None, fingerprints=None, strict: bool = True
+        self,
+        countries: list[str] | None = None,
+        fingerprints: list[str] | None = None,
+        strict: bool = True,
     ) -> None:
-        await asyncio.to_thread(
-            self._sync.set_exit_nodes, countries, fingerprints, strict
-        )
+        exit_nodes = format_exit_nodes(countries=countries, fingerprints=fingerprints)
+        async with await self._controller() as controller:
+            await controller.set_conf("ExitNodes", exit_nodes)
+            await controller.set_conf("StrictNodes", "1" if strict else "0")
+
+    async def set_exit_country(self, country: str, strict: bool = True) -> None:
+        await self.set_exit_nodes(countries=[country], strict=strict)
 
     async def reset_exit_nodes(self) -> None:
-        await asyncio.to_thread(self._sync.reset_exit_nodes)
+        async with await self._controller() as controller:
+            await controller.reset_conf("ExitNodes", "StrictNodes")
 
     async def new_circuit(
         self,
@@ -144,37 +173,17 @@ class TorClientAsync:
         try:
             return await self.get_ip()
         except AllIPCheckersFailedError as e:
-            from .exceptions import TorSessionError
-
             raise TorSessionError(
                 "Could not establish a working circuit with the requested exit "
                 f"constraints (the country may have no usable exit nodes): {e}"
             ) from e
 
-    # -- data plane (aiohttp) -------------------------------------------------
+    # -- data plane -----------------------------------------------------------
 
     async def get_ip(self) -> str:
         """Resolve the public exit IP, trying each checker in order."""
-        session = self._require_session()
-        errors: list[str] = []
-        for url, json_key in IP_CHECKERS:
-            try:
-                async with session.get(
-                    url,
-                    timeout=aiohttp.ClientTimeout(total=self._sync.IP_CHECK_TIMEOUT),
-                ) as response:
-                    response.raise_for_status()
-                    if json_key is not None:
-                        raw = (await response.json()).get(json_key)
-                        if raw is None:
-                            raise ValueError(f"missing key '{json_key}' in response")
-                    else:
-                        raw = await response.text()
-                    return _normalize_ip(str(raw))
-            except Exception as e:  # noqa: BLE001 - try the next checker
-                errors.append(f"{url}: {e}")
-        raise AllIPCheckersFailedError(
-            "All IP checkers failed:\n  " + "\n  ".join(errors)
+        return await fetch_ip_with_fallback_async(
+            self._require_session(), self.IP_CHECK_TIMEOUT
         )
 
     async def request(
@@ -183,24 +192,13 @@ class TorClientAsync:
         method: str = "GET",
         timeout: float | None = None,
         **kwargs,
-    ) -> AsyncResponse:
-        """Make a request through Tor; per-request proxy overrides are rejected."""
-        if "proxy" in kwargs or "proxy_auth" in kwargs:
-            raise ValueError("TorClientAsync.request does not allow proxy overrides")
-        session = self._require_session()
-        client_timeout = aiohttp.ClientTimeout(
-            total=timeout or self._sync.IP_CHECK_TIMEOUT
+    ) -> httpx.Response:
+        """Make a request through Tor; proxy or transport overrides are rejected."""
+        reject_proxy_overrides(kwargs, "TorClientAsync.request")
+        kwargs = adapt_request_kwargs(kwargs, self.impersonate)
+        return await self._require_session().request(
+            method, url, timeout=timeout or self.IP_CHECK_TIMEOUT, **kwargs
         )
-        async with session.request(
-            method, url, timeout=client_timeout, **kwargs
-        ) as response:
-            content = await response.read()
-            return AsyncResponse(
-                status_code=response.status,
-                headers=dict(response.headers),
-                text=content.decode(errors="replace"),
-                content=content,
-            )
 
     async def request_with_retry(
         self,
@@ -211,7 +209,7 @@ class TorClientAsync:
         statuses=None,
         timeout: float | None = None,
         **kwargs,
-    ) -> AsyncResponse:
+    ) -> httpx.Response:
         """Like :meth:`request` but rotates the exit when blocked."""
         reason = None
         response = None
@@ -236,17 +234,12 @@ class TorClientAsync:
         timeout: float | None = None,
     ) -> float:
         """Measure request latency (median of N samples) in milliseconds."""
-        if samples < 1:
-            raise ValueError("samples must be >= 1")
-        url = url or self._sync.DEFAULT_LATENCY_URL
-        timings = []
-        for _ in range(samples):
-            start = time.perf_counter()
-            await self.request(
-                url, timeout=timeout or self._sync.DEFAULT_MEASURE_TIMEOUT
-            )
-            timings.append((time.perf_counter() - start) * 1000)
-        return statistics.median(timings)
+        return await measure_latency_async(
+            self._require_session(),
+            url or self.DEFAULT_LATENCY_URL,
+            timeout or self.DEFAULT_MEASURE_TIMEOUT,
+            samples=samples,
+        )
 
     async def measure_throughput(
         self,
@@ -254,15 +247,11 @@ class TorClientAsync:
         timeout: float | None = None,
     ) -> float:
         """Measure download throughput in KB/s."""
-        url = url or self._sync.DEFAULT_THROUGHPUT_URL
-        start = time.perf_counter()
-        response = await self.request(
-            url, timeout=timeout or self._sync.DEFAULT_MEASURE_TIMEOUT
+        return await measure_throughput_async(
+            self._require_session(),
+            url or self.DEFAULT_THROUGHPUT_URL,
+            timeout or self.DEFAULT_MEASURE_TIMEOUT,
         )
-        elapsed = time.perf_counter() - start
-        if elapsed <= 0:
-            return 0.0
-        return len(response.content) / elapsed / 1024
 
     async def benchmark(
         self,
@@ -293,7 +282,7 @@ class TorClientAsync:
         urls,
         method: str = "GET",
         **kwargs,
-    ) -> list[AsyncResponse | None]:
+    ) -> list[httpx.Response | None]:
         """
         Fetch many URLs concurrently through Tor.
 
@@ -303,7 +292,7 @@ class TorClientAsync:
         """
         semaphore = asyncio.Semaphore(self.max_concurrency)
 
-        async def _fetch(url: str) -> AsyncResponse | None:
+        async def _fetch(url: str) -> httpx.Response | None:
             async with semaphore:
                 try:
                     return await self.request(url, method=method, **kwargs)

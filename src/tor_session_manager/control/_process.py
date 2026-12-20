@@ -1,0 +1,104 @@
+"""Launch a managed Tor process and wait for it to bootstrap."""
+
+import logging
+import os
+import queue
+import subprocess
+import tempfile
+import threading
+import time
+from collections.abc import Mapping
+
+logger = logging.getLogger(__name__)
+
+_BOOTSTRAPPED = "Bootstrapped 100%"
+
+
+def _torrc(config: Mapping[str, str | list[str]], take_ownership: bool) -> str:
+    lines: list[str] = []
+    options = dict(config)
+    # Bootstrap progress is read from stdout, so Tor must log there.
+    logs = options.get("Log", [])
+    logs = [logs] if isinstance(logs, str) else list(logs)
+    if not any("stdout" in log for log in logs):
+        options["Log"] = [*logs, "notice stdout"]
+    for key, value in options.items():
+        for item in [value] if isinstance(value, str) else value:
+            if any(c in f"{key}{item}" for c in "\r\n"):
+                raise ValueError(f"torrc option {key!r} contains a line break")
+            lines.append(f"{key} {item}")
+    if take_ownership:
+        lines.append(f"__OwningControllerProcess {os.getpid()}")
+    return "\n".join(lines) + "\n"
+
+
+def _pump(stream, lines: "queue.Queue[str | None]") -> None:
+    """Forward Tor's stdout; keep draining after bootstrap so Tor never blocks."""
+    for line in stream:
+        lines.put(line.rstrip("\n"))
+    lines.put(None)
+
+
+def launch_tor(
+    config: Mapping[str, str | list[str]],
+    tor_cmd: str = "tor",
+    timeout: float = 90,
+    take_ownership: bool = True,
+) -> subprocess.Popen:
+    """
+    Start ``tor`` with ``config`` and return once it has fully bootstrapped.
+
+    Args:
+        config: torrc options; a list value repeats the option.
+        tor_cmd: The Tor executable.
+        timeout: Seconds to wait for "Bootstrapped 100%".
+        take_ownership: If True, Tor exits when this process does.
+
+    Returns:
+        The running ``subprocess.Popen``.
+
+    Raises:
+        OSError: If Tor cannot start, exits early, or does not bootstrap in time.
+    """
+    fd, torrc_path = tempfile.mkstemp(prefix="tor-session-", suffix=".torrc")
+    try:
+        with os.fdopen(fd, "w") as torrc:
+            torrc.write(_torrc(config, take_ownership))
+        process = subprocess.Popen(
+            [tor_cmd, "-f", torrc_path],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            errors="replace",
+        )
+        lines: queue.Queue[str | None] = queue.Queue()
+        threading.Thread(
+            target=_pump, args=(process.stdout, lines), daemon=True
+        ).start()
+
+        deadline = time.monotonic() + timeout
+        problems: list[str] = []
+        while True:
+            remaining = deadline - time.monotonic()
+            try:
+                line = lines.get(timeout=max(remaining, 0))
+            except queue.Empty:
+                process.kill()
+                raise OSError(f"Tor did not bootstrap within {timeout}s") from None
+            if line is None:
+                process.wait()
+                detail = "; ".join(problems[-3:]) or "no error output"
+                raise OSError(
+                    f"Tor exited with code {process.returncode} before "
+                    f"bootstrapping: {detail}"
+                )
+            logger.debug("tor: %s", line)
+            if "[err]" in line or "[warn]" in line:
+                problems.append(line.split("]", 1)[-1].strip())
+            if _BOOTSTRAPPED in line:
+                return process
+    finally:
+        try:
+            os.unlink(torrc_path)
+        except OSError:
+            pass

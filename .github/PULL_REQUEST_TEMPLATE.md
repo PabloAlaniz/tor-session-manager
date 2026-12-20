@@ -20,6 +20,6 @@ Cierra #
 
 - [ ] Agregué o actualicé tests y `pytest` pasa localmente.
 - [ ] Corrí `ruff format` y `ruff check` (y `mypy` sin errores nuevos).
-- [ ] Funciona en Python 3.10+.
+- [ ] Funciona en Python 3.11+.
 - [ ] Actualicé el README si cambia la API pública o la CLI.
 - [ ] Leí la [guía de contribución](https://github.com/PabloAlaniz/tor-session-manager/blob/main/CONTRIBUTING.md).

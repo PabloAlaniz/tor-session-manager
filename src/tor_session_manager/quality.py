@@ -6,8 +6,9 @@ the Tor SOCKS proxy): request latency and download throughput. This is the
 input that circuit selection (Sprint 4) and best-circuit pooling (Sprint 5)
 use to prefer fast circuits and drop slow ones.
 
-The functions here are pure: they take a ``requests.Session`` (typically the
-Tor-proxied one) so they can be unit-tested without a running Tor daemon.
+The functions here are pure: they take an HTTP client (typically the
+Tor-proxied ``httpx`` one) so they can be unit-tested without a running Tor
+daemon. Each has an ``_async`` twin for ``httpx.AsyncClient``.
 """
 
 import logging
@@ -18,7 +19,7 @@ from dataclasses import asdict, dataclass
 logger = logging.getLogger(__name__)
 
 
-@dataclass
+@dataclass(slots=True)
 class CircuitHealth:
     """A snapshot of measured circuit quality."""
 
@@ -44,7 +45,7 @@ def measure_latency(session, url: str, timeout: float, samples: int = 3) -> floa
     Measure request latency through ``session`` as the median of N samples.
 
     Args:
-        session: A ``requests.Session`` (typically Tor-proxied).
+        session: An HTTP client (typically Tor-proxied).
         url: A lightweight endpoint to time.
         timeout: Per-request timeout in seconds.
         samples: Number of timed requests to take (default: 3). The median is
@@ -77,7 +78,7 @@ def measure_throughput(session, url: str, timeout: float) -> float:
     divides the number of bytes received by the elapsed time.
 
     Args:
-        session: A ``requests.Session`` (typically Tor-proxied).
+        session: An HTTP client (typically Tor-proxied).
         url: An endpoint returning a sizeable body (e.g. a fixed-size blob).
         timeout: Request timeout in seconds.
 
@@ -87,9 +88,34 @@ def measure_throughput(session, url: str, timeout: float) -> float:
     start = time.perf_counter()
     response = session.get(url, timeout=timeout)
     response.raise_for_status()
-    num_bytes = len(response.content)
-    elapsed = time.perf_counter() - start
+    return _throughput(len(response.content), time.perf_counter() - start)
 
+
+async def measure_latency_async(
+    session, url: str, timeout: float, samples: int = 3
+) -> float:
+    """Async :func:`measure_latency`, for an ``httpx.AsyncClient``."""
+    if samples < 1:
+        raise ValueError("samples must be >= 1")
+
+    timings = []
+    for _ in range(samples):
+        start = time.perf_counter()
+        response = await session.get(url, timeout=timeout)
+        response.raise_for_status()
+        timings.append((time.perf_counter() - start) * 1000)
+    return statistics.median(timings)
+
+
+async def measure_throughput_async(session, url: str, timeout: float) -> float:
+    """Async :func:`measure_throughput`, for an ``httpx.AsyncClient``."""
+    start = time.perf_counter()
+    response = await session.get(url, timeout=timeout)
+    response.raise_for_status()
+    return _throughput(len(response.content), time.perf_counter() - start)
+
+
+def _throughput(num_bytes: int, elapsed: float) -> float:
     if elapsed <= 0:
         # Sub-resolution timing; avoid division by zero.
         logger.debug("Throughput measurement had non-positive elapsed time")

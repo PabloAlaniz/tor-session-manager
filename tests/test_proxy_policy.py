@@ -1,82 +1,41 @@
-"""Offline routing regression tests: never contact Tor or external endpoints."""
+"""
+Offline routing regression tests: never contact Tor or external endpoints.
+
+Traffic goes to a local fake SOCKS5 proxy (see ``conftest.FakeSocks``) that
+records each tunnel, so these tests check what actually leaves the client: every
+request, redirects included, goes through the proxy, the destination hostname
+is sent to the proxy (SOCKS address type 3) instead of being resolved locally,
+and nothing in the environment can change that.
+"""
 
 import asyncio
 import socket
 
+import httpx
 import pytest
-import requests
-from requests.adapters import BaseAdapter
 
+from tor_session_manager.aio import TorClientAsync
 from tor_session_manager.client import TorClient
 from tor_session_manager.exceptions import AllIPCheckersFailedError
 
-
-@pytest.fixture(autouse=True)
-def no_external_dns(monkeypatch):
-    original = socket.getaddrinfo
-
-    def local_only(host, *args, **kwargs):
-        assert host == "127.0.0.1", f"Unexpected local DNS lookup: {host}"
-        return original(host, *args, **kwargs)
-
-    monkeypatch.setattr(socket, "getaddrinfo", local_only)
+DOMAIN = 3  # SOCKS5 ATYP: the proxy resolves the name
 
 
-@pytest.fixture(params=["", "*", "target.invalid"])
-def hostile_environment(monkeypatch, request):
-    for name in (
-        "HTTP_PROXY",
-        "HTTPS_PROXY",
-        "ALL_PROXY",
-        "http_proxy",
-        "https_proxy",
-        "all_proxy",
-    ):
-        monkeypatch.setenv(name, "http://environment-proxy.invalid:8080")
-    monkeypatch.setenv("NO_PROXY", request.param)
-    monkeypatch.setenv("no_proxy", request.param)
+pytestmark = pytest.mark.usefixtures("no_external_dns")
 
 
-@pytest.mark.parametrize("lane", [False, True])
-@pytest.mark.parametrize("scheme", ["http", "https"])
-def test_environment_cannot_replace_tor_even_on_redirect(
-    hostile_environment, lane, scheme
-):
-    client = TorClient(socks_port=19050)
-    session = (
-        client.circuit_pool(1)._new_lane().session if lane else client._create_session()
-    )
-    calls = []
+def _redirecting(http_response):
+    def respond(host, path):
+        if path == "/start":
+            return http_response(
+                302, headers={"Location": "http://redirect.invalid/end"}
+            )
+        return http_response(200, b"done")
 
-    class Adapter(BaseAdapter):
-        def send(self, request, **kwargs):
-            calls.append(kwargs["proxies"])
-            response = requests.Response()
-            response.status_code = 302 if len(calls) == 1 else 200
-            response.headers["Location"] = f"{scheme}://redirect.invalid/final"
-            response.url = request.url
-            response.request = request
-            response._content = b""
-            return response
-
-        def close(self):
-            pass
-
-    session.mount(f"{scheme}://", Adapter())
-    try:
-        assert session.trust_env is False
-        assert session.get(f"{scheme}://target.invalid/start").status_code == 200
-        assert len(calls) == 2
-        assert all(proxies == session.proxies for proxies in calls)
-        assert all(value.startswith("socks5h://") for value in session.proxies.values())
-    finally:
-        session.close()
+    return respond
 
 
-@pytest.mark.parametrize("scheme", ["http", "https"])
-def test_unavailable_tor_never_connects_to_target_or_env_proxy(
-    monkeypatch, hostile_environment, scheme
-):
+def _refuse_all_connections(monkeypatch):
     connections = []
 
     def refused(sock, address):
@@ -84,7 +43,68 @@ def test_unavailable_tor_never_connects_to_target_or_env_proxy(
         raise ConnectionRefusedError("offline SOCKS proxy")
 
     monkeypatch.setattr(socket.socket, "connect", refused)
-    with pytest.raises(requests.ConnectionError):
+    return connections
+
+
+@pytest.mark.parametrize("lane", [False, True])
+def test_sync_traffic_and_redirects_use_tor_with_remote_dns(
+    hostile_environment, fake_socks, http_response, lane
+):
+    proxy = fake_socks(_redirecting(http_response))
+    client = TorClient(socks_port=proxy.port)
+    session = (
+        client.circuit_pool(1)._new_lane().session if lane else client._create_session()
+    )
+    with session:
+        response = session.get("http://target.invalid/start")
+    assert response.status_code == 200 and response.text == "done"
+    assert [(c["host"], c["atyp"]) for c in proxy.connects] == [
+        ("target.invalid", DOMAIN),
+        ("redirect.invalid", DOMAIN),
+    ]
+    assert all("authorization" not in r["headers"] for r in proxy.requests)
+
+
+def test_https_tunnel_sends_the_hostname_to_tor(hostile_environment, fake_socks):
+    proxy = fake_socks()
+    with pytest.raises(httpx.TransportError):
+        TorClient(socks_port=proxy.port).request("https://target.invalid/", timeout=5)
+    assert proxy.connects == [
+        {
+            "atyp": DOMAIN,
+            "host": "target.invalid",
+            "port": 443,
+            "username": None,
+            "password": None,
+        }
+    ]
+
+
+def test_request_helpers_use_the_same_route(fake_socks, http_response):
+    proxy = fake_socks(lambda host, path: http_response(200, b'{"ip": "203.0.113.5"}'))
+    client = TorClient(socks_port=proxy.port)
+    assert client.request("http://target.invalid/x").status_code == 200
+    assert proxy.connects[-1]["host"] == "target.invalid"
+
+
+def test_pool_lanes_are_isolated_by_socks_credentials(fake_socks):
+    proxy = fake_socks()
+    pool = TorClient(socks_port=proxy.port).circuit_pool(2).build()
+    with pool:
+        for lane in pool.circuits:
+            lane.session.get("http://target.invalid/")
+    assert [(c["username"], c["password"]) for c in proxy.connects] == [
+        ("tsm1", "tsm1"),
+        ("tsm2", "tsm2"),
+    ]
+
+
+@pytest.mark.parametrize("scheme", ["http", "https"])
+def test_unavailable_tor_never_connects_to_target_or_env_proxy(
+    monkeypatch, hostile_environment, scheme
+):
+    connections = _refuse_all_connections(monkeypatch)
+    with pytest.raises(httpx.TransportError):
         TorClient(socks_port=19050).request(f"{scheme}://target.invalid/", timeout=0.1)
     assert connections
     assert all(address == ("127.0.0.1", 19050) for address in connections)
@@ -93,118 +113,87 @@ def test_unavailable_tor_never_connects_to_target_or_env_proxy(
 def test_ip_checker_fallback_never_falls_back_to_direct(
     monkeypatch, hostile_environment
 ):
-    connections = []
-
-    def refused(sock, address):
-        connections.append(address)
-        raise ConnectionRefusedError("offline SOCKS proxy")
-
-    monkeypatch.setattr(socket.socket, "connect", refused)
+    connections = _refuse_all_connections(monkeypatch)
     with pytest.raises(AllIPCheckersFailedError):
         TorClient(socks_port=19050).get_ip()
     assert len(connections) >= 2
     assert all(address == ("127.0.0.1", 19050) for address in connections)
 
 
-@pytest.mark.parametrize(
-    "proxies", [None, {}, {"http": None}, {"https": "http://other.invalid"}]
-)
-def test_per_request_proxy_overrides_rejected(proxies):
-    with pytest.raises(ValueError, match="proxy overrides"):
-        TorClient().request("https://target.invalid", proxies=proxies)
-
-
-def test_async_environment_policy(monkeypatch):
-    aio = pytest.importorskip("tor_session_manager.aio")
-    seen = {}
-    monkeypatch.setattr(
-        aio.ProxyConnector,
-        "from_url",
-        lambda url, **kwargs: seen.update(url=url, **kwargs),
-    )
-    monkeypatch.setattr(
-        aio.aiohttp, "ClientSession", lambda **kwargs: seen.update(**kwargs)
-    )
-    aio.TorClientAsync(socks_port=19050)._new_session()
-    assert seen == {
-        "url": "socks5://127.0.0.1:19050",
-        "rdns": True,
-        "connector": None,
-        "trust_env": False,
-    }
-
-
-@pytest.mark.parametrize("key", ["proxy", "proxy_auth"])
-def test_async_proxy_overrides_rejected(key):
-    aio = pytest.importorskip("tor_session_manager.aio")
-    with pytest.raises(ValueError, match="proxy overrides"):
-        asyncio.run(
-            aio.TorClientAsync().request("https://target.invalid", **{key: None})
-        )
-
-
 def test_pool_unavailable_tor_never_connects_direct(monkeypatch, hostile_environment):
-    connections = []
-
-    def refused(sock, address):
-        connections.append(address)
-        raise ConnectionRefusedError("offline SOCKS proxy")
-
-    monkeypatch.setattr(socket.socket, "connect", refused)
+    connections = _refuse_all_connections(monkeypatch)
     with TorClient(socks_port=19050).circuit_pool(1)._new_lane().session as session:
-        with pytest.raises(requests.ConnectionError):
+        with pytest.raises(httpx.TransportError):
             session.get("https://target.invalid", timeout=0.1)
     assert connections
     assert all(address == ("127.0.0.1", 19050) for address in connections)
 
 
-def test_async_unavailable_tor_never_connects_direct(monkeypatch, hostile_environment):
-    aio = pytest.importorskip("tor_session_manager.aio")
-    connections = []
+@pytest.mark.parametrize("key", ["proxies", "proxy", "mounts", "transport"])
+def test_per_request_proxy_overrides_rejected(key):
+    with pytest.raises(ValueError, match="proxy overrides"):
+        TorClient().request("https://target.invalid", **{key: None})
 
-    def refused(sock, address):
-        connections.append(address)
-        raise ConnectionRefusedError("offline SOCKS proxy")
 
-    monkeypatch.setattr(socket.socket, "connect", refused)
+# -- async --------------------------------------------------------------------
+
+
+def test_async_traffic_and_redirects_use_tor_with_remote_dns(
+    hostile_environment, fake_socks, http_response
+):
+    proxy = fake_socks(_redirecting(http_response))
 
     async def run():
-        client = aio.TorClientAsync(socks_port=19050)
+        client = TorClientAsync(socks_port=proxy.port)
         client._session = client._new_session()
         try:
-            with pytest.raises(
-                pytest.importorskip("aiohttp_socks").ProxyConnectionError
-            ):
+            return await client.request("http://target.invalid/start")
+        finally:
+            await client._session.aclose()
+
+    response = asyncio.run(run())
+    assert response.status_code == 200
+    assert [(c["host"], c["atyp"]) for c in proxy.connects] == [
+        ("target.invalid", DOMAIN),
+        ("redirect.invalid", DOMAIN),
+    ]
+    assert all("authorization" not in r["headers"] for r in proxy.requests)
+
+
+@pytest.mark.parametrize("key", ["proxy", "mounts", "transport"])
+def test_async_proxy_overrides_rejected(key):
+    with pytest.raises(ValueError, match="proxy overrides"):
+        asyncio.run(TorClientAsync().request("https://target.invalid", **{key: None}))
+
+
+def test_async_unavailable_tor_never_connects_direct(monkeypatch, hostile_environment):
+    connections = _refuse_all_connections(monkeypatch)
+
+    async def run():
+        client = TorClientAsync(socks_port=19050)
+        client._session = client._new_session()
+        try:
+            with pytest.raises(httpx.TransportError):
                 await client.request("https://target.invalid", timeout=0.1)
         finally:
-            await client._session.close()
+            await client._session.aclose()
 
     asyncio.run(run())
     assert connections
     assert all(address == ("127.0.0.1", 19050) for address in connections)
 
 
-def test_implicit_credentials_and_ca_bundle_are_disabled(monkeypatch):
-    monkeypatch.setenv("REQUESTS_CA_BUNDLE", "/environment/ca.pem")
-    monkeypatch.setenv("CURL_CA_BUNDLE", "/environment/curl-ca.pem")
+def test_custom_ca_is_explicit_and_reaches_every_client(monkeypatch):
+    seen = []
+    real = httpx.Client
 
-    def unexpected_netrc(*args, **kwargs):
-        pytest.fail("Implicit .netrc credentials must not be loaded")
+    def spy(**kwargs):
+        seen.append(kwargs["verify"])
+        return real(**kwargs)
 
-    monkeypatch.setattr(requests.sessions, "get_netrc_auth", unexpected_netrc)
-    session = TorClient()._create_session()
-    try:
-        prepared = session.prepare_request(
-            requests.Request("GET", "https://target.invalid")
-        )
-        assert "Authorization" not in prepared.headers
-        settings = session.merge_environment_settings(
-            prepared.url, {}, None, None, None
-        )
-        assert settings["verify"] is True
-        explicit = session.merge_environment_settings(
-            prepared.url, {}, None, "/explicit/ca.pem", None
-        )
-        assert explicit["verify"] == "/explicit/ca.pem"
-    finally:
-        session.close()
+    monkeypatch.setattr(httpx, "Client", spy)
+    client = TorClient(verify=False)
+    client._create_session().close()
+    client.circuit_pool(1)._new_lane().session.close()
+    assert seen == [False, False]
+    assert TorClientAsync(verify=False)._new_session() is not None

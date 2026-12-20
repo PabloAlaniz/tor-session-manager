@@ -119,8 +119,6 @@ def test_build_config_empty_raises():
 
 
 def test_launch_bridged_tor_passes_config(monkeypatch):
-    import stem.process
-
     captured = {}
 
     def fake_launch(config, tor_cmd, timeout, take_ownership):
@@ -128,7 +126,7 @@ def test_launch_bridged_tor_passes_config(monkeypatch):
         captured["tor_cmd"] = tor_cmd
         return "FAKE_PROC"
 
-    monkeypatch.setattr(stem.process, "launch_tor_with_config", fake_launch)
+    monkeypatch.setattr(bridges_mod, "launch_tor", fake_launch)
     monkeypatch.setattr(bridges_mod.shutil, "which", lambda name: f"/usr/bin/{name}")
 
     proc = launch_bridged_tor(
@@ -147,12 +145,10 @@ def test_launch_bridged_tor_passes_config(monkeypatch):
 
 
 def test_launch_bridged_tor_merges_extra_config(monkeypatch):
-    import stem.process
-
     captured = {}
     monkeypatch.setattr(
-        stem.process,
-        "launch_tor_with_config",
+        bridges_mod,
+        "launch_tor",
         lambda config, tor_cmd, timeout, take_ownership: captured.update(config=config),
     )
     monkeypatch.setattr(bridges_mod.shutil, "which", lambda name: f"/usr/bin/{name}")

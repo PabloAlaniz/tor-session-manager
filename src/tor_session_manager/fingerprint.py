@@ -7,10 +7,10 @@ IP changes. This module offers coherent browser header profiles (the UA and
 its companion headers match a real browser) and a rotator to cycle through
 them.
 
-Note on TLS/JA3: ``requests`` uses the stdlib ``ssl`` module, so its TLS
-handshake (JA3) fingerprint is fixed and cannot be changed here. Header
-rotation is the application-level lever this library controls; a JA3-spoofing
-transport (e.g. curl_cffi) is out of scope.
+Note on TLS/JA3: ``httpx`` uses the stdlib ``ssl`` module, so its TLS
+handshake (JA3) fingerprint is fixed. Header rotation is the application-level
+lever; for the handshake itself, ``TorClient(impersonate=...)`` (the
+``[impersonate]`` extra) switches the transport to curl_cffi.
 """
 
 from dataclasses import dataclass

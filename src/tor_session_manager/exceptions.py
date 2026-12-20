@@ -46,3 +46,29 @@ class BridgeConfigError(TorSessionError):
     """Raised for an invalid bridge line or a missing pluggable transport."""
 
     pass
+
+
+class ControllerError(TorConnectionError):
+    """Base class for errors talking to Tor's control port."""
+
+    pass
+
+
+class ControlSocketError(ControllerError):
+    """The control connection failed, timed out, closed, or is not a Tor controller."""
+
+    pass
+
+
+class ControlAuthError(ControllerError):
+    """Tor rejected authentication, or no usable authentication method exists."""
+
+    pass
+
+
+class ControlReplyError(ControllerError):
+    """Tor answered a control command with an error status."""
+
+    def __init__(self, message, code=None):
+        super().__init__(message)
+        self.code = code

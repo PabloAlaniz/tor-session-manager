@@ -17,7 +17,7 @@ La librería existe para usos legítimos (scraping ético, investigación, testi
 
 ## Entorno de desarrollo
 
-Requisitos: Python 3.10 o superior, git y [uv](https://docs.astral.sh/uv/).
+Requisitos: Python 3.11 o superior, git y [uv](https://docs.astral.sh/uv/).
 
 ```bash
 git clone https://github.com/<tu-usuario>/tor-session-manager.git
@@ -25,11 +25,20 @@ cd tor-session-manager
 uv sync --all-extras             # crea .venv con las dependencias de uv.lock
 ```
 
-**No hace falta tener Tor corriendo para los tests:** el controller, el proxy y la red están mockeados. Tor solo es necesario para probar a mano contra la red real (ver *Prerequisitos* en el README).
+**No hace falta tener Tor corriendo para los tests:** corren contra un puerto de control y un proxy SOCKS5 falsos, sobre sockets locales, sin tocar la red.
+
+Los tests de `tests/integration` usan el binario `tor` de verdad y son opcionales:
+
+```bash
+TSM_TOR_INTEGRATION=1 uv run pytest tests/integration                     # puerto de control, sin red
+TSM_TOR_INTEGRATION=1 TSM_TOR_NETWORK=1 uv run pytest tests/integration   # además, la red Tor real
+```
+
+La CI corre el primero en cada PR y el segundo una vez por semana (`tor-network.yml`).
 
 ## Checks locales
 
-Son los mismos que corre la CI (`.github/workflows/ci.yml`, Python 3.10 a 3.14):
+Son los mismos que corre la CI (`.github/workflows/ci.yml`, Python 3.11 a 3.15):
 
 ```bash
 uv run pytest --cov=tor_session_manager --cov-report=term-missing   # tests
@@ -46,7 +55,7 @@ Opcional: `uvx pre-commit install` corre ruff y mypy antes de cada commit.
 - **Commits:** mensajes claros que expliquen el *por qué*, no solo el *qué*.
 - **Título del PR:** en formato [Conventional Commits](https://www.conventionalcommits.org/es/) (`feat: ...`, `fix: ...`, `docs: ...`). Los PRs se mergean con squash, así que el título es el commit que queda en `main` y el que define la próxima versión y el changelog. La CI lo verifica.
 - **Tests:** todo código nuevo o bug corregido viene con su test en `tests/`. Si arreglás un bug, el test debería fallar sin tu fix.
-- **Compatibilidad:** el código tiene que funcionar en Python 3.10.
+- **Compatibilidad:** el código tiene que funcionar en Python 3.11.
 - **Dependencias:** evitá sumar dependencias obligatorias; si son necesarias, que sean un extra opcional en `pyproject.toml` (como `async`). Si tocás dependencias, commiteá también el `uv.lock` actualizado.
 - **API pública:** si cambiás o agregás algo de la API o de la CLI, actualizá el README en el mismo PR. Evitá romper compatibilidad; si es inevitable, explicalo en el PR.
 - **Idioma:** la documentación y los issues van en español; el código, los nombres y los docstrings, en inglés (como el resto del repo).

@@ -1,0 +1,29 @@
+name: Tor network
+
+# End-to-end checks through the live Tor network: real bootstrap, exit IPs,
+# rotation, circuits, the pool, async and impersonation. They depend on the Tor
+# network itself, so they run weekly and on demand instead of gating PRs.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  live:
+    name: live tor network
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { enable-cache: true }
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends tor
+      - run: uv sync --locked --all-extras
+      - run: uv run pytest tests/integration -rs
+        env:
+          TSM_TOR_INTEGRATION: "1"
+          TSM_TOR_NETWORK: "1"
