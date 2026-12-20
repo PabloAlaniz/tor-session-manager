@@ -20,7 +20,7 @@ def fake_sessions(monkeypatch):
     """Replace the pool's HTTP client factory with a fake and record instances."""
     created = []
 
-    def _factory(proxy, verify=True):
+    def _factory(proxy, **kwargs):
         s = _FakeSession(proxy)
         created.append(s)
         return s

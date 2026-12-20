@@ -61,6 +61,9 @@ async = []
 stem = [
     "stem>=1.8.2",
 ]
+impersonate = [
+    "curl-cffi>=0.17",
+]
 
 [dependency-groups]
 dev = [

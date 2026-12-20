@@ -27,6 +27,7 @@ from .ip_checkers import fetch_ip_with_fallback
 from .quality import CircuitHealth, measure_latency, measure_throughput
 from .transport import (
     Verify,
+    adapt_request_kwargs,
     make_client,
     proxies_dict,
     proxy_url,
@@ -74,6 +75,7 @@ class TorClient:
         rate_limit: float | None = None,
         control_backend: str = "native",
         verify: Verify = True,
+        impersonate: str | None = None,
     ):
         """
         Initialize the Tor client.
@@ -91,13 +93,23 @@ class TorClient:
                 port client; ``"stem"`` uses stem, which must be installed
             verify: TLS verification for every request: True (default), a CA
                 bundle path, or an ``ssl.SSLContext``
+            impersonate: Browser to imitate at the TLS/HTTP2 level (e.g.
+                ``"chrome"``, ``"firefox"``, ``"safari"``) via curl_cffi; needs
+                the ``[impersonate]`` extra. Responses are then
+                ``curl_cffi`` responses with the same core attributes.
         """
+        if impersonate and rotate_headers:
+            raise ValueError(
+                "rotate_headers and impersonate conflict: impersonate already "
+                "sends the headers of the browser it imitates"
+            )
         self.control_port = control_port
         self.socks_port = socks_port
         self.password = password
         self.rotate_delay = rotate_delay
         self.control_backend = check_backend(control_backend)
         self.verify = verify
+        self.impersonate = impersonate
         self._session: httpx.Client | None = None
 
         self._header_rotator = None
@@ -129,7 +141,9 @@ class TorClient:
 
     def _create_session(self) -> httpx.Client:
         """Create an HTTP client routed through Tor (see :mod:`.transport`)."""
-        return make_client(self.proxy_url, verify=self.verify)
+        return make_client(
+            self.proxy_url, verify=self.verify, impersonate=self.impersonate
+        )
 
     def _get_controller(self):
         """Get an authenticated Tor controller connection."""
@@ -602,6 +616,7 @@ class TorClient:
             host = urlparse(url).hostname or ""
             self._rate_limiter.acquire(host)
 
+        kwargs = adapt_request_kwargs(kwargs, self.impersonate)
         session = self._session or self._create_session()
         try:
             response = session.request(

@@ -27,7 +27,14 @@ from .exceptions import (
 from .exits import format_exit_nodes
 from .ip_checkers import fetch_ip_with_fallback_async
 from .quality import CircuitHealth, measure_latency_async, measure_throughput_async
-from .transport import Verify, make_async_client, proxy_url, reject_proxy_overrides
+from .transport import (
+    Verify,
+    aclose,
+    adapt_request_kwargs,
+    make_async_client,
+    proxy_url,
+    reject_proxy_overrides,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -59,6 +66,7 @@ class TorClientAsync:
         rotate_delay: float = TorClient.DEFAULT_ROTATE_DELAY,
         max_concurrency: int = 10,
         verify: Verify = True,
+        impersonate: str | None = None,
     ):
         self.control_port = control_port
         self.socks_port = socks_port
@@ -66,6 +74,7 @@ class TorClientAsync:
         self.rotate_delay = rotate_delay
         self.max_concurrency = max_concurrency
         self.verify = verify
+        self.impersonate = impersonate
         self._session: httpx.AsyncClient | None = None
 
     # -- lifecycle ------------------------------------------------------------
@@ -76,7 +85,9 @@ class TorClientAsync:
         return proxy_url(self.socks_port)
 
     def _new_session(self) -> httpx.AsyncClient:
-        return make_async_client(self.proxy_url, verify=self.verify)
+        return make_async_client(
+            self.proxy_url, verify=self.verify, impersonate=self.impersonate
+        )
 
     async def __aenter__(self) -> Self:
         if not await self.is_ready():
@@ -88,7 +99,7 @@ class TorClientAsync:
 
     async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
         if self._session is not None:
-            await self._session.aclose()
+            await aclose(self._session)
             self._session = None
 
     def _require_session(self) -> httpx.AsyncClient:
@@ -184,6 +195,7 @@ class TorClientAsync:
     ) -> httpx.Response:
         """Make a request through Tor; proxy or transport overrides are rejected."""
         reject_proxy_overrides(kwargs, "TorClientAsync.request")
+        kwargs = adapt_request_kwargs(kwargs, self.impersonate)
         return await self._require_session().request(
             method, url, timeout=timeout or self.IP_CHECK_TIMEOUT, **kwargs
         )

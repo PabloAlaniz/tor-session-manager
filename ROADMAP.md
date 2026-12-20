@@ -31,7 +31,7 @@ Todo dentro de los usos legítimos descritos en el README y en `CONTRIBUTING.md`
 | 🛡️ Bloqueo del destino | `detect_block()`, `request_with_retry()` con auto-rotación, `is_exit_blocklisted()` | `blocking.py` |
 | ⚡ Async | `TorClientAsync`, `gather_requests()`, control asyncio sin hilos | `aio.py` |
 | 🛡️ Censura | Bridge lines, obfs4 / snowflake / meek / webtunnel, `launch_bridged_tor()` | `bridges.py` |
-| 🛡️ Anti-fingerprint | Perfiles de headers coherentes y rotación; pacing por host con backoff | `fingerprint.py`, `pacing.py` |
+| 🛡️ Anti-fingerprint | Perfiles de headers coherentes y rotación; pacing por host con backoff; fingerprint TLS de navegador (`impersonate`) | `fingerprint.py`, `pacing.py` |
 | Producto | CLI `tor-session`, salida JSON, fixture de pytest, `py.typed` | `cli.py`, `pytest_plugin.py` |
 | 🔌 Stack | HTTP con `httpx` (sync y async), controlador propio del puerto de control | `transport.py`, `control/` |
 
@@ -73,10 +73,8 @@ Sin fechas ni compromiso: es la lista de lo que vale la pena evaluar, ordenada p
 
 ### 3. Saltar bloqueos 🛡️
 
-- **Fingerprint TLS (JA3) opcional con [curl_cffi](https://github.com/lexiforest/curl_cffi).** Es el
-  límite conocido de `fingerprint.py`: los headers rotan pero el handshake de `requests` es fijo.
-  curl_cffi imita navegadores y soporta proxies SOCKS; iría como extra opcional, falta validar que
-  resuelva DNS por el proxy como exige la política de enrutamiento.
+- **Hecho: fingerprint TLS (JA3) opcional** con [curl_cffi](https://github.com/lexiforest/curl_cffi),
+  extra `[impersonate]`. Se verificó que resuelve DNS por el proxy y que ignora `NO_PROXY`.
 - **Chequeo de exit contra la lista pública de exits de Tor**, además del sondeo actual de
   `is_exit_blocklisted()`, para distinguir "bloqueado por ser exit de Tor" de otros bloqueos.
 - **Obtener bridges automáticamente** en vez de pegar bridge lines a mano.

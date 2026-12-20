@@ -86,7 +86,11 @@ class CircuitPool:
         self._counter += 1
         name = f"tsm{self._counter}"
         url = proxy_url(self.client.socks_port, username=name, password=name)
-        session = make_client(url, verify=getattr(self.client, "verify", True))
+        session = make_client(
+            url,
+            verify=getattr(self.client, "verify", True),
+            impersonate=getattr(self.client, "impersonate", None),
+        )
         return PooledCircuit(name=name, session=session, proxy_url=url)
 
     def build(self) -> Self:

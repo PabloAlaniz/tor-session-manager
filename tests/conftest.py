@@ -273,3 +273,39 @@ def fake_socks():
     yield make
     for server in servers:
         server.close()
+
+
+# -- routing policy fixtures ------------------------------------------------
+
+
+@pytest.fixture
+def no_external_dns(monkeypatch):
+    original = socket.getaddrinfo
+
+    def local_only(host, *args, **kwargs):
+        assert host == "127.0.0.1", f"Unexpected local DNS lookup: {host}"
+        return original(host, *args, **kwargs)
+
+    monkeypatch.setattr(socket, "getaddrinfo", local_only)
+
+
+@pytest.fixture(params=["", "*", "target.invalid"])
+def hostile_environment(monkeypatch, request, tmp_path):
+    for name in (
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+    ):
+        monkeypatch.setenv(name, "http://environment-proxy.invalid:8080")
+    monkeypatch.setenv("NO_PROXY", request.param)
+    monkeypatch.setenv("no_proxy", request.param)
+    netrc = tmp_path / ".netrc"
+    netrc.write_text("machine target.invalid login leaked password secret\n")
+    netrc.chmod(0o600)
+    monkeypatch.setenv("NETRC", str(netrc))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing-ca.pem"))
+    monkeypatch.setenv("SSL_CERT_DIR", str(tmp_path / "missing-ca-dir"))

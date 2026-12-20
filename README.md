@@ -28,6 +28,8 @@ pip install tor-session-manager
 Requiere Python 3.11+. La única dependencia es [`httpx`](https://www.python-httpx.org/) (con
 `socksio` para SOCKS); el cliente async viene incluido. Extras opcionales:
 
+- `tor-session-manager[impersonate]`: imitar el fingerprint TLS/HTTP2 de un navegador real con
+  [`curl_cffi`](https://github.com/lexiforest/curl_cffi), `TorClient(impersonate="chrome")`.
 - `tor-session-manager[stem]`: el backend de control anterior, `TorClient(control_backend="stem")`.
 
 > 🔄 **¿Venís de la 1.x?** Mirá [Migrar a 2.0](#-migrar-a-20).
@@ -145,6 +147,7 @@ TorClient(
     rate_limit: float = None,    # Segundos mínimos entre requests al mismo host
     control_backend: str = "native",  # "native" o "stem" (requiere el extra [stem])
     verify = True,               # Verificación TLS: True, ruta a un CA bundle o ssl.SSLContext
+    impersonate: str = None,     # "chrome", "firefox", "safari"... (extra [impersonate])
 )
 ```
 
@@ -417,8 +420,36 @@ with client:
 También podés usar los componentes sueltos: `HeaderRotator` (round-robin sobre `BROWSER_PROFILES`,
 o `shuffle=True`) y `RateLimiter` (pacing por host con `acquire()`/`record()`).
 
-> ⚠️ **Sobre TLS/JA3:** `httpx` usa el `ssl` de la stdlib, así que el fingerprint **JA3/TLS del
-> handshake es fijo**. La rotación de headers es la palanca a nivel *aplicación*.
+### Imitar el fingerprint TLS de un navegador
+
+`httpx` usa el `ssl` de la stdlib, así que el fingerprint **JA3/TLS y HTTP/2 del handshake es fijo**
+y delata que no sos un navegador, aunque rotes headers. Con el extra `[impersonate]` el transporte
+pasa a [`curl_cffi`](https://github.com/lexiforest/curl_cffi), que reproduce el handshake de un
+navegador real:
+
+```bash
+pip install "tor-session-manager[impersonate]"
+```
+
+```python
+with TorClient(impersonate="chrome") as client:
+    client.request("https://ejemplo.com")  # handshake y headers de Chrome, por Tor
+
+async with TorClientAsync(impersonate="safari") as client:
+    await client.request("https://ejemplo.com")
+```
+
+- La política de enrutamiento es la misma: `socks5h` (el nombre lo resuelve Tor), sin variables de
+  entorno, y además libcurl tiene fijado `NOPROXY` vacío para que su propia lectura de `NO_PROXY`
+  no pueda saltear el proxy. Los tests lo comprueban contra el proxy SOCKS5 falso, también con
+  `NO_PROXY=*`.
+- Las lanes de `CircuitPool` también imitan al navegador y conservan su aislamiento.
+- No se combina con `rotate_headers=True` (el navegador imitado ya manda sus headers):
+  levanta `ValueError`.
+- Las respuestas y errores son los de `curl_cffi` (`curl_cffi.requests.Response`), con los mismos
+  `status_code`, `headers`, `text`, `content`, `json()` y `raise_for_status()`. `request()`
+  acepta `follow_redirects` y `content` como en httpx; el resto de los kwargs va a curl_cffi.
+- `verify` acepta `True`/`False` o la ruta a un CA bundle (no un `ssl.SSLContext`).
 
 ## 🔒 Política de enrutamiento
 
