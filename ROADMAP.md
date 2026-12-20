@@ -29,17 +29,18 @@ Todo dentro de los usos legítimos descritos en el README y en `CONTRIBUTING.md`
 | 🛡️ Selección de exit | `new_circuit()`, `set_exit_country()`, `pinned_exit()` | `exits.py` |
 | ⚡ Pool de circuitos | `CircuitPool`: lanes aislados, ranking, `pin_fastest()`, `prune()` | `pool.py` |
 | 🛡️ Bloqueo del destino | `detect_block()`, `request_with_retry()` con auto-rotación, `is_exit_blocklisted()` | `blocking.py` |
-| ⚡ Async | `TorClientAsync`, `gather_requests()` (extra `[async]`) | `aio.py` |
+| ⚡ Async | `TorClientAsync`, `gather_requests()`, control asyncio sin hilos | `aio.py` |
 | 🛡️ Censura | Bridge lines, obfs4 / snowflake / meek / webtunnel, `launch_bridged_tor()` | `bridges.py` |
 | 🛡️ Anti-fingerprint | Perfiles de headers coherentes y rotación; pacing por host con backoff | `fingerprint.py`, `pacing.py` |
 | Producto | CLI `tor-session`, salida JSON, fixture de pytest, `py.typed` | `cli.py`, `pytest_plugin.py` |
+| 🔌 Stack | HTTP con `httpx` (sync y async), controlador propio del puerto de control | `transport.py`, `control/` |
 
 En PyPI están publicadas la 1.0.0 y la 1.10.0; las versiones intermedias fueron hitos internos.
 
-### Proyecto e infraestructura (v1.11)
+### Proyecto e infraestructura (v2.0)
 
-- Python 3.10 a 3.15 (se quitó 3.9), layout `src/`, uv + `uv.lock`, hatchling.
-- ruff (formato y lint) y mypy en la CI; coverage mínimo de 90 % (hoy 95 %).
+- Python 3.11 a 3.15 (se quitaron 3.9 y 3.10), layout `src/`, uv + `uv.lock`, hatchling.
+- ruff (formato y lint) y mypy en la CI; coverage mínimo de 90 % (hoy 97 %).
 - Releases automáticas con release-please y publicación en PyPI por trusted publishing.
 - Renovate con el preset compartido; CodeQL, OpenSSF Scorecard y dependency review.
 - Ruleset en `main`: solo PRs con squash, con `ci-ok` y título en Conventional Commits.

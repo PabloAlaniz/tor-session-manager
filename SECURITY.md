@@ -40,5 +40,5 @@ Están dentro del alcance los problemas de **esta librería**, por ejemplo:
 Quedan **fuera** del alcance:
 
 - Limitaciones inherentes de Tor o del protocolo (correlación de tráfico, nodos de salida maliciosos, etc.).
-- Vulnerabilidades en Tor, `stem`, `requests`, `PySocks` u otras dependencias: reportalas a sus proyectos (avisanos si nos afectan de forma particular).
+- Vulnerabilidades en Tor, `httpx`, `socksio`, `stem` u otras dependencias: reportalas a sus proyectos (avisanos si nos afectan de forma particular).
 - Configuraciones inseguras del usuario (por ejemplo, ControlPort expuesto a la red sin autenticación).

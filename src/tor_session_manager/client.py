@@ -7,8 +7,10 @@ A Python client for managing Tor circuits and sessions programmatically.
 import logging
 import time
 from contextlib import contextmanager
+from typing import Self
+from urllib.parse import urlparse
 
-import requests
+import httpx
 
 from .blocking import detect_block
 from .circuits import CircuitInfo, parse_circuit
@@ -23,6 +25,13 @@ from .exceptions import (
 from .exits import format_exit_nodes
 from .ip_checkers import fetch_ip_with_fallback
 from .quality import CircuitHealth, measure_latency, measure_throughput
+from .transport import (
+    Verify,
+    make_client,
+    proxies_dict,
+    proxy_url,
+    reject_proxy_overrides,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +73,7 @@ class TorClient:
         rotate_headers: bool = False,
         rate_limit: float | None = None,
         control_backend: str = "native",
+        verify: Verify = True,
     ):
         """
         Initialize the Tor client.
@@ -79,13 +89,16 @@ class TorClient:
                 adaptive backoff on 429/503 (default: None, no pacing)
             control_backend: ``"native"`` (default) uses the built-in control
                 port client; ``"stem"`` uses stem, which must be installed
+            verify: TLS verification for every request: True (default), a CA
+                bundle path, or an ``ssl.SSLContext``
         """
         self.control_port = control_port
         self.socks_port = socks_port
         self.password = password
         self.rotate_delay = rotate_delay
         self.control_backend = check_backend(control_backend)
-        self._session: requests.Session | None = None
+        self.verify = verify
+        self._session: httpx.Client | None = None
 
         self._header_rotator = None
         if rotate_headers:
@@ -99,7 +112,7 @@ class TorClient:
 
             self._rate_limiter = RateLimiter(min_interval=rate_limit)
 
-    def __enter__(self) -> "TorClient":
+    def __enter__(self) -> Self:
         """Context manager entry - verifies Tor is ready."""
         if not self.is_ready():
             raise TorNotReadyError(
@@ -114,18 +127,9 @@ class TorClient:
             self._session.close()
             self._session = None
 
-    def _create_session(self) -> requests.Session:
-        """Create a requests session configured to use Tor SOCKS proxy."""
-        session = requests.Session()
-        # Never let environment proxies or NO_PROXY change Tor routing. This
-        # also disables implicit .netrc credentials and environment CA bundles.
-        session.trust_env = False
-        proxy_url = f"socks5h://127.0.0.1:{self.socks_port}"
-        session.proxies = {
-            "http": proxy_url,
-            "https": proxy_url,
-        }
-        return session
+    def _create_session(self) -> httpx.Client:
+        """Create an HTTP client routed through Tor (see :mod:`.transport`)."""
+        return make_client(self.proxy_url, verify=self.verify)
 
     def _get_controller(self):
         """Get an authenticated Tor controller connection."""
@@ -261,7 +265,7 @@ class TorClient:
             >>> client = TorClient()
             >>> with client.rotated_session():
             ...     # Make requests with a fresh circuit
-            ...     response = requests.get(url, proxies=client.proxies)
+            ...     response = httpx.get(url, proxy=client.proxy_url)
 
         Yields:
             The TorClient instance with a fresh circuit.
@@ -552,7 +556,7 @@ class TorClient:
 
         Example:
             >>> with client.pinned_exit(countries=["de"]):
-            ...     requests.get(url, proxies=client.proxies)  # exits via DE
+            ...     httpx.get(url, proxy=client.proxy_url)  # exits via DE
 
         Yields:
             The TorClient instance with a pinned exit.
@@ -572,7 +576,7 @@ class TorClient:
         method: str = "GET",
         timeout: float | None = None,
         **kwargs,
-    ):
+    ) -> httpx.Response:
         """
         Make an HTTP request through the Tor SOCKS proxy.
 
@@ -580,22 +584,21 @@ class TorClient:
             url: Target URL.
             method: HTTP method (default: "GET").
             timeout: Request timeout (default: ``IP_CHECK_TIMEOUT``).
-            **kwargs: Passed through to ``requests``, except ``proxies``;
-                proxy overrides are rejected to preserve Tor routing.
+            **kwargs: Passed through to ``httpx`` (``params``, ``headers``,
+                ``json``, ``data``, ``content``, ``cookies``,
+                ``follow_redirects``...). Proxy or transport overrides are
+                rejected to preserve Tor routing.
 
         Returns:
-            The ``requests.Response``.
+            The ``httpx.Response``.
         """
-        if "proxies" in kwargs:
-            raise ValueError("TorClient.request does not allow proxy overrides")
+        reject_proxy_overrides(kwargs, "TorClient.request")
 
         if self._header_rotator is not None and "headers" not in kwargs:
             kwargs["headers"] = self._header_rotator.next()
 
         host = ""
         if self._rate_limiter is not None:
-            from urllib.parse import urlparse
-
             host = urlparse(url).hostname or ""
             self._rate_limiter.acquire(host)
 
@@ -620,7 +623,7 @@ class TorClient:
         statuses=None,
         timeout: float | None = None,
         **kwargs,
-    ):
+    ) -> httpx.Response:
         """
         Request ``url``, rotating to a fresh exit when the response looks blocked.
 
@@ -635,11 +638,10 @@ class TorClient:
             markers: Override challenge body markers.
             statuses: Override block HTTP statuses.
             timeout: Request timeout.
-            **kwargs: Passed through to ``requests``, except ``proxies``;
-                proxy overrides are rejected to preserve Tor routing.
+            **kwargs: Passed through to :meth:`request`.
 
         Returns:
-            The first non-blocked ``requests.Response``.
+            The first non-blocked ``httpx.Response``.
 
         Raises:
             BlockedResponseError: If still blocked after ``max_rotations``.
@@ -690,19 +692,25 @@ class TorClient:
         return CircuitPool(self, size=size)
 
     @property
-    def proxies(self) -> dict:
+    def proxy_url(self) -> str:
         """
-        Get proxy configuration dict for use with requests.
-
-        Returns:
-            Dict with http and https proxy URLs.
+        The ``socks5h://`` URL of Tor's SOCKS port (DNS resolved by Tor).
 
         Example:
             >>> client = TorClient()
-            >>> requests.get(url, proxies=client.proxies)
+            >>> httpx.get(url, proxy=client.proxy_url)
         """
-        proxy_url = f"socks5h://127.0.0.1:{self.socks_port}"
-        return {"http": proxy_url, "https": proxy_url}
+        return proxy_url(self.socks_port)
+
+    @property
+    def proxies(self) -> dict[str, str]:
+        """
+        Proxy mapping in the shape ``requests`` expects.
+
+        Example:
+            >>> requests.get(url, proxies=client.proxies)  # needs requests[socks]
+        """
+        return proxies_dict(self.proxy_url)
 
 
 def rotate_and_get_ip(

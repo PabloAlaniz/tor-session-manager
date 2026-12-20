@@ -143,3 +143,133 @@ def fake_tor(tmp_path):
     yield make
     for server in servers:
         server.close()
+
+
+class FakeSocks:
+    """
+    A SOCKS5 proxy on localhost that records every CONNECT and then plays the
+    destination HTTP server itself, so routing can be checked end to end
+    without the network.
+
+    ``connects`` holds one dict per tunnel: ``atyp`` (1 IPv4, 3 domain name,
+    4 IPv6), ``host``, ``port`` and the ``username``/``password`` the client
+    sent (None without SOCKS auth). ``requests`` holds each HTTP request head.
+    ``respond(host, path)`` returns the raw HTTP response for a request.
+    """
+
+    def __init__(self, respond=None):
+        self.connects: list[dict] = []
+        self.requests: list[dict] = []
+        self.respond = respond or (lambda host, path: _http(200, b"ok"))
+        self._server = socket.socket()
+        self._server.bind(("127.0.0.1", 0))
+        self._server.listen(32)
+        self.port = self._server.getsockname()[1]
+        threading.Thread(target=self._serve, daemon=True).start()
+
+    def _serve(self):
+        while True:
+            try:
+                conn, _ = self._server.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._handle, args=(conn,), daemon=True).start()
+
+    @staticmethod
+    def _read(conn, n):
+        data = b""
+        while len(data) < n:
+            chunk = conn.recv(n - len(data))
+            if not chunk:
+                raise ConnectionError("client closed")
+            data += chunk
+        return data
+
+    def _handle(self, conn):
+        with conn:
+            try:
+                self._tunnel(conn)
+            except (ConnectionError, OSError):
+                pass
+
+    def _tunnel(self, conn):
+        _, nmethods = self._read(conn, 2)
+        methods = self._read(conn, nmethods)
+        record = {"username": None, "password": None}
+        if 2 in methods:
+            conn.sendall(b"\x05\x02")
+            _, ulen = self._read(conn, 2)
+            record["username"] = self._read(conn, ulen).decode()
+            (plen,) = self._read(conn, 1)
+            record["password"] = self._read(conn, plen).decode()
+            conn.sendall(b"\x01\x00")
+        else:
+            conn.sendall(b"\x05\x00")
+        _, _, _, atyp = self._read(conn, 4)
+        if atyp == 1:
+            host = socket.inet_ntoa(self._read(conn, 4))
+        elif atyp == 3:
+            (length,) = self._read(conn, 1)
+            host = self._read(conn, length).decode()
+        else:
+            host = socket.inet_ntop(socket.AF_INET6, self._read(conn, 16))
+        port = int.from_bytes(self._read(conn, 2), "big")
+        record.update(atyp=atyp, host=host, port=port)
+        self.connects.append(record)
+        conn.sendall(b"\x05\x00\x00\x01\x00\x00\x00\x00\x00\x00")
+        if port == 443:
+            return  # no TLS here: the tunnel request is what the tests check
+
+        with conn.makefile("rb") as reader:
+            while True:
+                request_line = reader.readline().decode().strip()
+                if not request_line:
+                    return
+                headers = {}
+                for raw in iter(reader.readline, b"\r\n"):
+                    if not raw:
+                        return
+                    name, _, value = raw.decode().partition(":")
+                    headers[name.strip().lower()] = value.strip()
+                length = int(headers.get("content-length", 0) or 0)
+                body = reader.read(length) if length else b""
+                _, path, _ = request_line.split(" ", 2)
+                self.requests.append(
+                    {
+                        "host": host,
+                        "line": request_line,
+                        "headers": headers,
+                        "body": body,
+                    }
+                )
+                conn.sendall(self.respond(host, path))
+
+    def close(self):
+        self._server.close()
+
+
+def _http(status, body=b"", headers=None):
+    reason = {200: "OK", 302: "Found", 403: "Forbidden", 404: "Not Found"}
+    lines = [f"HTTP/1.1 {status} {reason.get(status, 'X')}"]
+    merged = {"Content-Length": str(len(body)), **(headers or {})}
+    lines += [f"{name}: {value}" for name, value in merged.items()]
+    return ("\r\n".join(lines) + "\r\n\r\n").encode() + body
+
+
+@pytest.fixture
+def http_response():
+    return _http
+
+
+@pytest.fixture
+def fake_socks():
+    servers = []
+
+    def make(respond=None):
+        server = FakeSocks(respond)
+        servers.append(server)
+        return server
+
+    yield make
+    for server in servers:
+        server.close()

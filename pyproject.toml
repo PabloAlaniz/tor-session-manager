@@ -27,7 +27,6 @@ classifiers = [
     "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
@@ -38,11 +37,10 @@ classifiers = [
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Typing :: Typed",
 ]
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
-    # [socks] pulls in PySocks, the backend requests uses for socks5h://.
-    "requests[socks]>=2.32.4",
-    "stem>=1.8.2",
+    # [socks] pulls in socksio; socks5h:// (DNS through Tor) needs httpx 0.28.1+.
+    "httpx[socks]>=0.28.1",
 ]
 
 [project.urls]
@@ -57,9 +55,11 @@ tor-session = "tor_session_manager.cli:main"
 tor_session_manager = "tor_session_manager.pytest_plugin"
 
 [project.optional-dependencies]
-async = [
-    "aiohttp>=3.10",
-    "aiohttp_socks>=0.10",
+# httpx covers asyncio itself; the extra stays so `[async]` installs keep working.
+async = []
+# The previous control-port backend, selected with TorClient(control_backend="stem").
+stem = [
+    "stem>=1.8.2",
 ]
 
 [dependency-groups]
@@ -68,7 +68,6 @@ dev = [
     "pytest>=9.0",
     "pytest-cov>=7.0",
     "ruff>=0.17",
-    "types-requests>=2.32",
 ]
 
 [tool.hatch.build.targets.wheel]
@@ -85,7 +84,7 @@ src = ["src", "tests"]
 select = ["E", "F", "W", "I", "UP", "B"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 files = ["src"]
 warn_return_any = true
 warn_unused_configs = true

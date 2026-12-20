@@ -5,7 +5,7 @@ Keeps several Tor circuits alive in parallel, benchmarks them, and lets you use
 the fastest — dropping slow or blocked ones. It ties together quality
 measurement (Sprint 3) and exit steering (Sprint 4).
 
-Each "lane" in the pool is a ``requests.Session`` carrying a distinct SOCKS
+Each "lane" in the pool is an ``httpx.Client`` carrying a distinct SOCKS
 username/password. Tor's ``IsolateSOCKSAuth`` (on by default) routes streams
 with different SOCKS credentials over *different* circuits, so each lane is an
 independent circuit over the same SOCKS port — no control-port stream
@@ -14,11 +14,13 @@ attachment needed.
 
 import logging
 from dataclasses import dataclass
+from typing import Self
 
-import requests
+import httpx
 
 from .ip_checkers import fetch_ip_with_fallback
 from .quality import CircuitHealth, measure_latency, measure_throughput
+from .transport import make_client, proxies_dict, proxy_url
 
 logger = logging.getLogger(__name__)
 
@@ -28,14 +30,15 @@ class PooledCircuit:
     """One isolated circuit lane in a :class:`CircuitPool`."""
 
     name: str
-    session: requests.Session
+    session: httpx.Client
     health: CircuitHealth | None = None
     exit_ip: str | None = None
+    proxy_url: str = ""
 
     @property
-    def proxies(self) -> dict:
-        """The proxy dict for this lane's isolated circuit."""
-        return dict(self.session.proxies)
+    def proxies(self) -> dict[str, str]:
+        """This lane's proxy as a ``requests``-style mapping."""
+        return proxies_dict(self.proxy_url)
 
 
 def _sort_key(circuit: PooledCircuit):
@@ -62,7 +65,7 @@ class CircuitPool:
         >>> with client.circuit_pool(size=4) as pool:
         ...     pool.build().benchmark()
         ...     best = pool.pin_fastest()
-        ...     requests.get(url, proxies=pool.pinned_proxies)
+        ...     httpx.get(url, proxy=pool.pinned_proxy_url)
     """
 
     def __init__(self, client, size: int = 3):
@@ -82,13 +85,11 @@ class CircuitPool:
         """Create a new lane with a unique SOCKS credential (fresh circuit)."""
         self._counter += 1
         name = f"tsm{self._counter}"
-        session = requests.Session()
-        session.trust_env = False
-        proxy_url = f"socks5h://{name}:{name}@127.0.0.1:{self.client.socks_port}"
-        session.proxies = {"http": proxy_url, "https": proxy_url}
-        return PooledCircuit(name=name, session=session)
+        url = proxy_url(self.client.socks_port, username=name, password=name)
+        session = make_client(url, verify=getattr(self.client, "verify", True))
+        return PooledCircuit(name=name, session=session, proxy_url=url)
 
-    def build(self) -> "CircuitPool":
+    def build(self) -> Self:
         """Create ``size`` fresh lanes, replacing any existing ones."""
         self.close()
         self.circuits = [self._new_lane() for _ in range(self.size)]
@@ -101,7 +102,7 @@ class CircuitPool:
         latency_url: str | None = None,
         throughput_url: str | None = None,
         samples: int = 3,
-    ) -> "CircuitPool":
+    ) -> Self:
         """
         Benchmark every lane, populating each one's ``health`` and ``exit_ip``.
 
@@ -161,9 +162,14 @@ class CircuitPool:
         return self.pinned
 
     @property
-    def pinned_proxies(self) -> dict | None:
-        """Proxy dict of the pinned lane, or None if nothing is pinned."""
+    def pinned_proxies(self) -> dict[str, str] | None:
+        """``requests``-style proxy mapping of the pinned lane, or None."""
         return self.pinned.proxies if self.pinned else None
+
+    @property
+    def pinned_proxy_url(self) -> str | None:
+        """Proxy URL of the pinned lane (for ``httpx``), or None."""
+        return self.pinned.proxy_url if self.pinned else None
 
     def drop(self, circuit: PooledCircuit) -> PooledCircuit:
         """
@@ -208,7 +214,7 @@ class CircuitPool:
         self.circuits = []
         self.pinned = None
 
-    def __enter__(self) -> "CircuitPool":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, exc_type, exc_val, exc_tb) -> None:

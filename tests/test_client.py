@@ -1,7 +1,7 @@
 import time
 
+import httpx
 import pytest
-import requests
 
 from tor_session_manager.client import TorClient, rotate_and_get_ip
 from tor_session_manager.exceptions import IPFetchError
@@ -91,7 +91,9 @@ def test_get_ip_success(monkeypatch):
         def close(self):
             self.closed = True
 
-    monkeypatch.setattr("tor_session_manager.client.requests.Session", _Session)
+    monkeypatch.setattr(
+        "tor_session_manager.client.make_client", lambda proxy, **kw: _Session()
+    )
 
     client = TorClient()
     assert client.get_ip() == "1.2.3.4"
@@ -100,12 +102,14 @@ def test_get_ip_success(monkeypatch):
 def test_get_ip_raises_ipfetcherror_on_request_exception(monkeypatch):
     class _Session:
         def get(self, url, timeout):
-            raise requests.RequestException("boom")
+            raise httpx.ConnectError("boom")
 
         def close(self):
             pass
 
-    monkeypatch.setattr("tor_session_manager.client.requests.Session", _Session)
+    monkeypatch.setattr(
+        "tor_session_manager.client.make_client", lambda proxy, **kw: _Session()
+    )
 
     client = TorClient()
     with pytest.raises(IPFetchError):
@@ -135,7 +139,9 @@ def test_rotate_and_get_ip_integration_with_mocks(monkeypatch):
         def close(self):
             pass
 
-    monkeypatch.setattr("tor_session_manager.client.requests.Session", _Session)
+    monkeypatch.setattr(
+        "tor_session_manager.client.make_client", lambda proxy, **kw: _Session()
+    )
     monkeypatch.setattr(time, "sleep", lambda s: None)
 
     assert rotate_and_get_ip() == "9.9.9.9"

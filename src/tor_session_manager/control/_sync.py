@@ -3,7 +3,7 @@
 import socket
 import threading
 from collections.abc import Generator, Iterable
-from typing import TypeVar
+from typing import Self, TypeVar
 
 from ..exceptions import ControlSocketError
 from . import _protocol as proto
@@ -36,7 +36,7 @@ class Controller:
         address: str = "127.0.0.1",
         port: int = 9051,
         timeout: float | None = DEFAULT_TIMEOUT,
-    ) -> "Controller":
+    ) -> Self:
         """Connect to a control port; ``timeout`` bounds connect and every reply."""
         try:
             sock = socket.create_connection((address, port), timeout=timeout)
@@ -113,7 +113,7 @@ class Controller:
             except OSError:
                 pass
 
-    def __enter__(self) -> "Controller":
+    def __enter__(self) -> Self:
         return self
 
     def __exit__(self, *exc_info: object) -> None:

@@ -1,7 +1,7 @@
 import time
 
+import httpx
 import pytest
-import requests
 
 from tor_session_manager.client import TorClient
 from tor_session_manager.exceptions import (
@@ -19,7 +19,7 @@ class _Resp:
 
     def raise_for_status(self):
         if self._raise_status:
-            raise requests.HTTPError("bad status")
+            raise RuntimeError("bad status")
 
     def json(self):
         return self._json
@@ -53,7 +53,7 @@ def test_fetch_ip_uses_first_checker():
 def test_fetch_ip_falls_back_to_second_checker():
     session = _ScriptedSession(
         {
-            "https://api.ipify.org/?format=json": requests.ConnectionError("down"),
+            "https://api.ipify.org/?format=json": httpx.ConnectError("down"),
             "https://ifconfig.me/ip": _Resp(text="5.6.7.8\n"),
         }
     )
@@ -69,7 +69,7 @@ def test_fetch_ip_all_fail_raises():
 
     def always_raise(url, timeout=None):
         session.calls.append(url)
-        raise requests.ConnectionError("no network")
+        raise httpx.ConnectError("no network")
 
     session.get = always_raise  # type: ignore[assignment]
 

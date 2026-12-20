@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import Generator, Iterable
-from typing import TypeVar
+from typing import Self, TypeVar
 
 from ..exceptions import ControlSocketError
 from . import _protocol as proto
@@ -40,13 +40,13 @@ class AsyncController:
         address: str = "127.0.0.1",
         port: int = 9051,
         timeout: float | None = DEFAULT_TIMEOUT,
-    ) -> "AsyncController":
+    ) -> Self:
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(address, port, limit=proto.MAX_LINE),
                 timeout,
             )
-        except (OSError, asyncio.TimeoutError) as error:
+        except (OSError, TimeoutError) as error:
             raise ControlSocketError(
                 f"Cannot connect to Tor's control port {address}:{port}: {error}"
             ) from error
@@ -71,7 +71,7 @@ class AsyncController:
                 reply = self._parser.feed(proto.decode_line(raw))
                 if reply is not None and not reply.is_event:
                     return reply
-        except (OSError, asyncio.TimeoutError) as error:
+        except (OSError, TimeoutError) as error:
             await self.close()
             raise ControlSocketError(f"Control connection failed: {error}") from error
         except ControlSocketError:
@@ -126,7 +126,7 @@ class AsyncController:
         except OSError:
             pass
 
-    async def __aenter__(self) -> "AsyncController":
+    async def __aenter__(self) -> Self:
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:

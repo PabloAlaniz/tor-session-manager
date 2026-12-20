@@ -4,7 +4,7 @@ Una librería Python liviana para gestionar sesiones Tor y rotar circuitos progr
 
 [![CI](https://github.com/PabloAlaniz/tor-session-manager/actions/workflows/ci.yml/badge.svg)](https://github.com/PabloAlaniz/tor-session-manager/actions/workflows/ci.yml)
 [![PyPI version](https://img.shields.io/pypi/v/tor-session-manager.svg)](https://pypi.org/project/tor-session-manager/)
-[![Python 3.10+](https://img.shields.io/badge/python-3.10+-blue.svg)](https://www.python.org/downloads/)
+[![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
 ## 🎯 Casos de Uso
@@ -24,6 +24,13 @@ Esta librería está diseñada para propósitos **legítimos**:
 ```bash
 pip install tor-session-manager
 ```
+
+Requiere Python 3.11+. La única dependencia es [`httpx`](https://www.python-httpx.org/) (con
+`socksio` para SOCKS); el cliente async viene incluido. Extras opcionales:
+
+- `tor-session-manager[stem]`: el backend de control anterior, `TorClient(control_backend="stem")`.
+
+> 🔄 **¿Venís de la 1.x?** Mirá [Migrar a 2.0](#-migrar-a-20).
 
 ### Prerequisitos
 
@@ -74,24 +81,33 @@ nueva_ip = rotate_and_get_ip()
 print(f"Nueva IP: {nueva_ip}")
 ```
 
-### Con Requests
+### Requests a través de Tor
 
 ```python
-import requests
 from tor_session_manager import TorClient
 
-client = TorClient()
+with TorClient() as client:
+    response = client.request("https://httpbin.org/ip")  # un httpx.Response
+    print(response.json())
+```
 
-# Usá la propiedad proxies con cualquier llamada de requests
-response = requests.get("https://httpbin.org/ip", proxies=client.proxies, timeout=30)
-print(response.json())
+Para usar tu propio cliente HTTP, `client.proxy_url` es la URL `socks5h://` del puerto SOCKS
+(DNS resuelto por Tor) y `client.proxies` el mismo valor con la forma que espera `requests`:
+
+```python
+import httpx
+
+with httpx.Client(proxy=client.proxy_url, trust_env=False) as http:
+    http.get("https://httpbin.org/ip")
+
+# requests sigue funcionando si lo tenés instalado con SOCKS: pip install "requests[socks]"
+requests.get("https://httpbin.org/ip", proxies=client.proxies, timeout=30)
 ```
 
 ### Scraping con Rotación
 
 ```python
 import time
-import requests
 from tor_session_manager import TorClient
 
 
@@ -109,7 +125,7 @@ def scrape_con_rotacion(urls: list[str], delay: float = 1.0):
             # Delay respetuoso entre requests
             time.sleep(delay)
 
-            response = requests.get(url, proxies=client.proxies, timeout=30)
+            response = client.request(url, timeout=30)
             resultados.append(response.text)
 
     return resultados
@@ -127,7 +143,8 @@ TorClient(
     rotate_delay: float = 2.0,   # Segundos de espera después de rotar
     rotate_headers: bool = False,  # Rotar perfiles de headers de navegador en request()
     rate_limit: float = None,    # Segundos mínimos entre requests al mismo host
-    control_backend: str = "native",  # "native" o "stem" (requiere stem instalado)
+    control_backend: str = "native",  # "native" o "stem" (requiere el extra [stem])
+    verify = True,               # Verificación TLS: True, ruta a un CA bundle o ssl.SSLContext
 )
 ```
 
@@ -157,10 +174,11 @@ TorClient(
 | `new_circuit(exit_country=None, exit_fingerprint=None, ...)` | Construir circuito nuevo con el exit elegido |
 | `pinned_exit(...)` | Context manager: fija el exit y lo limpia al salir |
 | `circuit_pool(size=3)` | Crear un `CircuitPool` de circuitos aislados ligado a este cliente |
-| `request(url, method="GET", ...)` | Hacer un request a través de Tor |
+| `request(url, method="GET", ...)` | Hacer un request a través de Tor; devuelve un `httpx.Response` |
 | `request_with_retry(url, max_rotations=3, ...)` | Request que rota a un exit nuevo si detecta bloqueo |
 | `is_exit_blocklisted(url)` | Motivo de bloqueo del exit actual al pedir `url` (o `None`) |
-| `proxies` | Propiedad que devuelve dict de proxy para requests |
+| `proxy_url` | URL `socks5h://` del puerto SOCKS, para `httpx.Client(proxy=...)` |
+| `proxies` | La misma URL como dict `{"http": ..., "https": ...}`, para `requests` |
 
 > 💡 **Rotación verificada:** `rotate()` a veces reutiliza el mismo nodo de salida, así que la IP puede
 > no cambiar. `wait_for_new_ip()` rota repetidamente hasta observar una IP distinta (o agotar
@@ -237,7 +255,7 @@ with TorClient() as client:
 
     # Pinear el exit solo para un bloque; se limpia automáticamente al salir
     with client.pinned_exit(countries=["nl"]):
-        requests.get(url, proxies=client.proxies)  # sale por Países Bajos
+        client.request(url)  # sale por Países Bajos
 
     # Limpiar cualquier restricción manualmente
     client.reset_exit_nodes()
@@ -262,7 +280,7 @@ with TorClient() as client:
         print(f"Mejor circuito: {best.exit_ip} · {best.health.latency_ms:.0f} ms")
 
         # Usar el circuito más rápido para tus requests
-        requests.get(url, proxies=pool.pinned_proxies)
+        best.session.get(url)  # o httpx.Client(proxy=pool.pinned_proxy_url)
 
         # Ver el ranking, o descartar/pinear otro
         for c in pool.ranked():
@@ -270,9 +288,9 @@ with TorClient() as client:
         pool.prune(keep=2)  # quedarse solo con los 2 mejores
 ```
 
-Cada "lane" del pool es un circuito **independiente**: se logra dándole a cada `requests.Session`
+Cada "lane" del pool es un circuito **independiente**: se logra dándole a cada `httpx.Client`
 una credencial SOCKS distinta, y Tor (con `IsolateSOCKSAuth`, activo por defecto) rutea cada
-credencial por un circuito separado. `PooledCircuit` expone `session`, `proxies`, `health`
+credencial por un circuito separado. `PooledCircuit` expone `session`, `proxy_url`, `proxies`, `health`
 (`CircuitHealth`) y `exit_ip`. `drop(circuit)` recicla un lane (nueva credencial = circuito nuevo),
 útil para descartar uno lento o bloqueado.
 
@@ -312,11 +330,7 @@ Cuando se agotan las rotaciones sin éxito, levanta `BlockedResponseError` (con 
 
 ### Async / scraping concurrente
 
-Para scraping paralelo hay un cliente async, `TorClientAsync` (sobre `aiohttp`). Instalá el extra:
-
-```bash
-pip install tor-session-manager[async]
-```
+Para scraping paralelo hay un cliente async, `TorClientAsync`, incluido en la instalación base:
 
 ```python
 import asyncio
@@ -341,9 +355,10 @@ async def main():
 asyncio.run(main())
 ```
 
-El control-plane (rotate, selección de exit) usa `stem` por debajo vía `asyncio.to_thread`; el
-data-plane (requests, medición) va por `aiohttp` con `aiohttp_socks` (DNS ruteado por Tor). Cada URL
-que falla en `gather_requests` queda como `None` en su posición, sin cortar el lote.
+Los requests van por un `httpx.AsyncClient` ruteado por Tor y devuelven `httpx.Response`, igual que
+el cliente sync. El control (rotate, selección de exit) usa el cliente de control asyncio propio,
+sin hilos. Cada URL que falla en `gather_requests` queda como `None` en su posición, sin cortar el
+lote.
 
 ### Bridges y pluggable transports (bajo censura)
 
@@ -402,32 +417,34 @@ with client:
 También podés usar los componentes sueltos: `HeaderRotator` (round-robin sobre `BROWSER_PROFILES`,
 o `shuffle=True`) y `RateLimiter` (pacing por host con `acquire()`/`record()`).
 
-> ⚠️ **Sobre TLS/JA3:** `requests` usa el `ssl` de la stdlib, así que el fingerprint **JA3/TLS del
-> handshake es fijo** y no se puede cambiar desde esta librería. La rotación de headers es la palanca
-> a nivel *aplicación*; para spoofear JA3 haría falta algo como `curl_cffi` (fuera de alcance).
+> ⚠️ **Sobre TLS/JA3:** `httpx` usa el `ssl` de la stdlib, así que el fingerprint **JA3/TLS del
+> handshake es fijo**. La rotación de headers es la palanca a nivel *aplicación*.
 
 ## 🔒 Política de enrutamiento
 
-Las sesiones internas de `TorClient` y `CircuitPool` usan `socks5h://127.0.0.1:<puerto>`
-(DNS a través del proxy) y `trust_env=False`. `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`,
-`NO_PROXY` y sus variantes en minúscula no reemplazan ni evitan ese proxy, tampoco en
-redirecciones. Si el SOCKS no está disponible, la solicitud falla; no se reintenta por
-una conexión directa. Los checkers alternativos de IP conservan la misma ruta.
+Todos los clientes HTTP de la biblioteca (`TorClient`, `TorClientAsync` y las lanes de
+`CircuitPool`) salen de `tor_session_manager.transport` y usan `socks5h://127.0.0.1:<puerto>`
+con `trust_env=False`:
 
-`client.request(...)` y `request_with_retry(...)` rechazan el argumento `proxies`, incluso
-`None` o un diccionario vacío, con `ValueError`. `TorClientAsync` usa un conector SOCKS
-con DNS remoto y `trust_env=False`, y rechaza `proxy` y `proxy_auth` por solicitud.
-Elegí el puerto mediante `socks_port` al crear el cliente.
+- El nombre del destino viaja al proxy y lo resuelve Tor; nunca el resolver local.
+- `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, `NO_PROXY` (y sus variantes en minúscula), `.netrc`,
+  `SSL_CERT_FILE` y `SSL_CERT_DIR` no cambian la ruta ni lo que se envía, tampoco en redirecciones,
+  que sigue el mismo cliente.
+- Si el SOCKS no está disponible, la solicitud falla; no se reintenta por una conexión directa.
+  Los checkers alternativos de IP conservan la misma ruta.
 
-En Requests, desactivar `trust_env` también desactiva credenciales automáticas de `.netrc`
-y `REQUESTS_CA_BUNDLE`/`CURL_CA_BUNDLE`. Si necesitás una CA personalizada, pasá
-`verify="/ruta/ca.pem"` explícitamente a `client.request`; no desactives la verificación TLS.
+`request(...)` y `request_with_retry(...)`, en ambos clientes, rechazan con `ValueError` los
+argumentos `proxies`, `proxy`, `mounts` y `transport`, incluso con `None`. Elegí el puerto mediante
+`socks_port` al crear el cliente. Para una CA personalizada pasá `verify="/ruta/ca.pem"` (o un
+`ssl.SSLContext`) al crear el cliente; no desactives la verificación TLS.
 
-Esta política cubre las sesiones administradas por la biblioteca. El diccionario
-`client.proxies` no endurece una sesión externa ni impide que el llamador la modifique.
-Para una sesión propia, configurá explícitamente `session.trust_env = False` y
-`session.proxies = client.proxies`, sin overrides por solicitud. Cambiar sesiones,
-adaptadores o conectores queda bajo responsabilidad del llamador. El proxy configurado
+Los tests de esta política corren contra un proxy SOCKS5 falso que registra cada túnel, y
+comprueban que el destino viaja como nombre (no como IP resuelta localmente), también en
+redirecciones y en async.
+
+Esta política cubre los clientes administrados por la biblioteca. `client.proxy_url` y
+`client.proxies` no endurecen un cliente externo: si armás el tuyo, pasale `trust_env=False`
+y no le agregues overrides por solicitud. El proxy configurado
 debe ser un Tor confiable: este enrutamiento no garantiza anonimato ni demuestra por
 sí solo que el servidor SOCKS pertenece a Tor.
 
@@ -513,6 +530,9 @@ with client.rotated_session():
 | `AllIPCheckersFailedError` | Fallaron todos los servicios de checkeo de IP (subclase de `IPFetchError`) |
 | `BlockedResponseError` | La respuesta siguió bloqueada tras agotar las rotaciones de exit |
 | `BridgeConfigError` | Bridge line inválida o binario de pluggable transport faltante |
+
+Los errores de red de los requests son las excepciones de `httpx` (`httpx.TransportError`,
+`httpx.HTTPStatusError`, etc.).
 | `ControllerError` | Base de los errores del puerto de control (subclase de `TorConnectionError`) |
 | `ControlSocketError` | Conexión caída, timeout, o el puerto no habla el protocolo de control |
 | `ControlAuthError` | Tor rechazó la autenticación, o no hay un método de autenticación usable |
@@ -665,6 +685,25 @@ logging.basicConfig(
     level=logging.DEBUG, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
 ```
+
+## 🔄 Migrar a 2.0
+
+La 2.0 cambia el stack HTTP de `requests` + `aiohttp` a `httpx`, y requiere Python 3.11+.
+
+| Antes (1.x) | Ahora (2.0) |
+|---|---|
+| `request()` devolvía `requests.Response` | Devuelve `httpx.Response`: mismos `status_code`, `headers`, `text`, `content`, `json()` y `raise_for_status()` |
+| `TorClientAsync.request()` devolvía `AsyncResponse` (dataclass propia) | Devuelve `httpx.Response`; `AsyncResponse` es ahora un alias de `httpx.Response` |
+| `request(..., allow_redirects=False)` | `request(..., follow_redirects=False)` (los redirects se siguen por defecto, como antes) |
+| `request(..., verify="/ca.pem")` por request | `TorClient(verify="/ca.pem")` al crear el cliente |
+| `pip install tor-session-manager[async]` | El async viene incluido; el extra `[async]` sigue existiendo pero vacío |
+| `stem` se instalaba siempre | El backend por defecto es el propio; `stem` solo con el extra `[stem]` |
+| Errores `requests.*` / `aiohttp.*` | Errores `httpx.*` (`httpx.TransportError`, `httpx.HTTPStatusError`...) |
+| `CircuitPool.pinned_proxies` para `requests` | Sigue igual; además `pinned_proxy_url` y `PooledCircuit.proxy_url` para `httpx` |
+| Python 3.10 | Python 3.11+ |
+
+`client.proxies` y `pool.pinned_proxies` siguen devolviendo el dict de siempre, así que el código
+que usa `requests` por su cuenta con esos proxies no cambia (necesita `requests[socks]` instalado).
 
 ## 🤝 Contribuciones
 

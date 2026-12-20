@@ -5,6 +5,7 @@ A lightweight library for managing Tor sessions and rotating circuits,
 designed for ethical web scraping, security research, and privacy testing.
 """
 
+from .aio import AsyncResponse, TorClientAsync
 from .blocking import detect_block
 from .bridges import Bridge, build_bridge_config, launch_bridged_tor, parse_bridge_line
 from .circuits import CircuitInfo, RelayInfo
@@ -13,6 +14,10 @@ from .exceptions import (
     AllIPCheckersFailedError,
     BlockedResponseError,
     BridgeConfigError,
+    ControlAuthError,
+    ControllerError,
+    ControlReplyError,
+    ControlSocketError,
     IPFetchError,
     TorConnectionError,
     TorNotReadyError,
@@ -22,22 +27,6 @@ from .fingerprint import BROWSER_PROFILES, HeaderProfile, HeaderRotator
 from .pacing import RateLimiter
 from .pool import CircuitPool, PooledCircuit
 from .quality import CircuitHealth
-
-try:
-    from .aio import AsyncResponse, TorClientAsync
-except ImportError:
-    # The async client requires the optional [async] extra (aiohttp,
-    # aiohttp_socks). Expose a helpful placeholder instead of failing import.
-    _ASYNC_IMPORT_HINT = (
-        "TorClientAsync requires the optional async extra. "
-        "Install it with: pip install tor-session-manager[async]"
-    )
-
-    class TorClientAsync:  # type: ignore[no-redef]
-        def __init__(self, *args, **kwargs):
-            raise ImportError(_ASYNC_IMPORT_HINT)
-
-    AsyncResponse = None  # type: ignore[assignment,misc]
 
 __version__ = "1.11.0"  # x-release-please-version
 __author__ = "Pablo Alaniz"
@@ -69,4 +58,8 @@ __all__ = [
     "AllIPCheckersFailedError",
     "BlockedResponseError",
     "BridgeConfigError",
+    "ControllerError",
+    "ControlSocketError",
+    "ControlAuthError",
+    "ControlReplyError",
 ]

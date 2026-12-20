@@ -7,8 +7,8 @@ from tor_session_manager.quality import CircuitHealth
 
 
 class _FakeSession:
-    def __init__(self):
-        self.proxies = {}
+    def __init__(self, proxy=""):
+        self.proxies = {"http": proxy, "https": proxy}
         self.closed = False
 
     def close(self):
@@ -17,15 +17,15 @@ class _FakeSession:
 
 @pytest.fixture
 def fake_sessions(monkeypatch):
-    """Replace pool.requests.Session with a fake and record instances."""
+    """Replace the pool's HTTP client factory with a fake and record instances."""
     created = []
 
-    def _factory():
-        s = _FakeSession()
+    def _factory(proxy, verify=True):
+        s = _FakeSession(proxy)
         created.append(s)
         return s
 
-    monkeypatch.setattr(pool_mod.requests, "Session", _factory)
+    monkeypatch.setattr(pool_mod, "make_client", _factory)
     return created
 
 
@@ -40,7 +40,8 @@ def test_build_creates_distinct_lanes(fake_sessions):
     assert names == ["tsm1", "tsm2", "tsm3"]  # unique, monotonic
     # Each lane's proxy carries its own SOCKS credential.
     for c in pool.circuits:
-        assert f"{c.name}:{c.name}@127.0.0.1:9050" in c.session.proxies["https"]
+        assert c.proxy_url == f"socks5h://{c.name}:{c.name}@127.0.0.1:9050"
+        assert c.session.proxies["https"] == c.proxy_url
 
 
 def test_benchmark_populates_health_and_exit_ip(fake_sessions, monkeypatch):
@@ -113,11 +114,13 @@ def test_pin_fastest_exposes_proxies(fake_sessions):
     assert pinned.name == "tsm2"
     assert pool.pinned_proxies == pinned.proxies
     assert "tsm2:tsm2@" in pool.pinned_proxies["https"]
+    assert pool.pinned_proxy_url == pinned.proxy_url
 
 
 def test_pinned_proxies_none_when_unpinned(fake_sessions):
     pool = _pool(size=1).build()
     assert pool.pinned_proxies is None
+    assert pool.pinned_proxy_url is None
 
 
 def test_drop_replaces_lane_and_closes_old(fake_sessions):
