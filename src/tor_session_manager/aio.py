@@ -10,6 +10,8 @@ no worker threads.
 import asyncio
 import logging
 import time
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from typing import Self
 
 import httpx
@@ -57,6 +59,7 @@ class TorClientAsync:
     DEFAULT_LATENCY_URL = TorClient.DEFAULT_LATENCY_URL
     DEFAULT_THROUGHPUT_URL = TorClient.DEFAULT_THROUGHPUT_URL
     DEFAULT_MEASURE_TIMEOUT = TorClient.DEFAULT_MEASURE_TIMEOUT
+    NEWNYM_INTERVAL = TorClient.NEWNYM_INTERVAL
 
     def __init__(
         self,
@@ -76,6 +79,11 @@ class TorClientAsync:
         self.verify = verify
         self.impersonate = impersonate
         self._session: httpx.AsyncClient | None = None
+        self._newnym_at: float | None = None
+        # Requests in flight per session, and sessions replaced by a rotation
+        # that are still serving some: those close when their last one ends.
+        self._in_flight: dict[int, int] = {}
+        self._retired: dict[int, httpx.AsyncClient] = {}
 
     # -- lifecycle ------------------------------------------------------------
 
@@ -101,6 +109,9 @@ class TorClientAsync:
         if self._session is not None:
             await aclose(self._session)
             self._session = None
+        retired, self._retired = self._retired, {}
+        for session in retired.values():
+            await aclose(session)
 
     def _require_session(self) -> httpx.AsyncClient:
         if self._session is None:
@@ -109,6 +120,33 @@ class TorClientAsync:
                 "(`async with TorClientAsync() as client:`)"
             )
         return self._session
+
+    @asynccontextmanager
+    async def _borrow_session(self) -> AsyncIterator[httpx.AsyncClient]:
+        """The current session, kept open until the borrower is done with it."""
+        session = self._require_session()
+        key = id(session)
+        self._in_flight[key] = self._in_flight.get(key, 0) + 1
+        try:
+            yield session
+        finally:
+            self._in_flight[key] -= 1
+            if not self._in_flight[key]:
+                del self._in_flight[key]
+                retired = self._retired.pop(key, None)
+                if retired is not None:
+                    await aclose(retired)
+
+    async def _renew_session(self) -> None:
+        """Replace the shared session, dropping its connections and cookies."""
+        old = self._session
+        if old is None:
+            return
+        self._session = self._new_session()
+        if self._in_flight.get(id(old)):
+            self._retired[id(old)] = old
+        else:
+            await aclose(old)
 
     # -- control plane --------------------------------------------------------
 
@@ -131,9 +169,27 @@ class TorClientAsync:
             return False
 
     async def rotate(self) -> None:
-        """Request a new circuit (NEWNYM) and wait ``rotate_delay`` seconds."""
+        """
+        Switch to a new Tor identity and wait ``rotate_delay`` seconds.
+
+        Sends NEWNYM and starts a fresh HTTP session, so later requests open
+        new connections on the new circuit and carry no cookies from before.
+        Requests already in flight finish on the session they started on.
+
+        Tor acts on at most one NEWNYM every ``NEWNYM_INTERVAL`` seconds, so a
+        call made sooner after the previous one waits for the remainder first.
+        """
+        now = time.monotonic()
+        send_at = now
+        if self._newnym_at is not None:
+            send_at = max(now, self._newnym_at + self.NEWNYM_INTERVAL)
+        self._newnym_at = send_at
+        if send_at > now:
+            logger.debug("Waiting %.1fs for Tor's NEWNYM interval", send_at - now)
+            await asyncio.sleep(send_at - now)
         async with await self._controller() as controller:
             await controller.signal("NEWNYM")
+        await self._renew_session()
         await asyncio.sleep(self.rotate_delay)
 
     async def set_exit_nodes(
@@ -182,9 +238,8 @@ class TorClientAsync:
 
     async def get_ip(self) -> str:
         """Resolve the public exit IP, trying each checker in order."""
-        return await fetch_ip_with_fallback_async(
-            self._require_session(), self.IP_CHECK_TIMEOUT
-        )
+        async with self._borrow_session() as session:
+            return await fetch_ip_with_fallback_async(session, self.IP_CHECK_TIMEOUT)
 
     async def request(
         self,
@@ -196,9 +251,10 @@ class TorClientAsync:
         """Make a request through Tor; proxy or transport overrides are rejected."""
         reject_proxy_overrides(kwargs, "TorClientAsync.request")
         kwargs = adapt_request_kwargs(kwargs, self.impersonate)
-        return await self._require_session().request(
-            method, url, timeout=timeout or self.IP_CHECK_TIMEOUT, **kwargs
-        )
+        async with self._borrow_session() as session:
+            return await session.request(
+                method, url, timeout=timeout or self.IP_CHECK_TIMEOUT, **kwargs
+            )
 
     async def request_with_retry(
         self,
@@ -234,12 +290,13 @@ class TorClientAsync:
         timeout: float | None = None,
     ) -> float:
         """Measure request latency (median of N samples) in milliseconds."""
-        return await measure_latency_async(
-            self._require_session(),
-            url or self.DEFAULT_LATENCY_URL,
-            timeout or self.DEFAULT_MEASURE_TIMEOUT,
-            samples=samples,
-        )
+        async with self._borrow_session() as session:
+            return await measure_latency_async(
+                session,
+                url or self.DEFAULT_LATENCY_URL,
+                timeout or self.DEFAULT_MEASURE_TIMEOUT,
+                samples=samples,
+            )
 
     async def measure_throughput(
         self,
@@ -247,11 +304,12 @@ class TorClientAsync:
         timeout: float | None = None,
     ) -> float:
         """Measure download throughput in KB/s."""
-        return await measure_throughput_async(
-            self._require_session(),
-            url or self.DEFAULT_THROUGHPUT_URL,
-            timeout or self.DEFAULT_MEASURE_TIMEOUT,
-        )
+        async with self._borrow_session() as session:
+            return await measure_throughput_async(
+                session,
+                url or self.DEFAULT_THROUGHPUT_URL,
+                timeout or self.DEFAULT_MEASURE_TIMEOUT,
+            )
 
     async def benchmark(
         self,

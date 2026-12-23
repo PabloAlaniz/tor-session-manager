@@ -57,6 +57,8 @@ class TorClient:
     DEFAULT_CONTROL_PORT = 9051
     DEFAULT_SOCKS_PORT = 9050
     DEFAULT_ROTATE_DELAY = 2.0
+    # Tor acts on at most one NEWNYM every 10 seconds; a faster one is deferred.
+    NEWNYM_INTERVAL = 10.0
     IP_CHECK_URL = "https://api.ipify.org/?format=json"
     IP_CHECK_TIMEOUT = 30
     CIRCUIT_STATUS_BUILT = "BUILT"
@@ -111,6 +113,7 @@ class TorClient:
         self.verify = verify
         self.impersonate = impersonate
         self._session: httpx.Client | None = None
+        self._newnym_at: float | None = None
 
         self._header_rotator = None
         if rotate_headers:
@@ -175,17 +178,42 @@ class TorClient:
             logger.warning(f"Error checking Tor status: {e}")
             return False
 
+    def _await_newnym_slot(self) -> None:
+        """Sleep until Tor will act on another NEWNYM from this client."""
+        now = time.monotonic()
+        send_at = now
+        if self._newnym_at is not None:
+            send_at = max(now, self._newnym_at + self.NEWNYM_INTERVAL)
+        self._newnym_at = send_at
+        if send_at > now:
+            logger.debug("Waiting %.1fs for Tor's NEWNYM interval", send_at - now)
+            time.sleep(send_at - now)
+
+    def _renew_session(self) -> None:
+        """Replace the shared HTTP session, dropping its connections and cookies."""
+        if self._session is None:
+            return
+        self._session.close()
+        self._session = self._create_session()
+
     def rotate(self) -> None:
         """
-        Request a new Tor circuit (new exit node = new IP).
+        Switch to a new Tor identity (new circuit, usually a new exit IP).
 
-        This sends the NEWNYM signal to Tor, which will use a new
-        circuit for subsequent connections.
+        Sends the NEWNYM signal, so Tor uses fresh circuits for new
+        connections, and starts a fresh HTTP session: connections kept alive
+        from before the rotation would stay on the old circuit, and cookies
+        would link the new identity to the old one, so both are dropped.
+
+        Tor acts on at most one NEWNYM every ``NEWNYM_INTERVAL`` seconds. A
+        call made sooner after the previous one waits for the remainder first,
+        so every rotation takes effect.
 
         Raises:
             TorConnectionError: If unable to connect to Tor controller.
         """
         logger.info("Requesting new Tor identity...")
+        self._await_newnym_slot()
         try:
             with self._get_controller() as controller:
                 controller.signal("NEWNYM")
@@ -194,6 +222,8 @@ class TorClient:
             raise
         except Exception as e:
             raise TorConnectionError(f"Failed to rotate circuit: {e}") from e
+
+        self._renew_session()
 
         # Wait for the new circuit to be established
         time.sleep(self.rotate_delay)
