@@ -58,7 +58,7 @@ Sin fechas ni compromiso: es la lista de lo que vale la pena evaluar, ordenada p
 - **`mypy --strict`.** Quedan funciones sin anotar; el paquete ya declara `py.typed`.
 - **Métricas de rotación.** Tiempo y tasa de éxito por rotación, expuestos igual que `CircuitHealth`.
 - **`examples/` y un `docker-compose` con Tor preconfigurado**, para probar sin tocar el `torrc` propio.
-- **Sitio de documentación.** El README pasó los 25 KB; repartirlo en un sitio mkdocs como el resto
+- **Hecho: sitio de documentación.** El README pasó los 25 KB; se repartió en un sitio VitePress, como el resto
   de los repos omni.
 
 ### 2. El controlador: dejar de depender solo de stem

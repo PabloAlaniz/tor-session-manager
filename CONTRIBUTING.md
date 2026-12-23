@@ -57,7 +57,8 @@ Opcional: `uvx pre-commit install` corre ruff y mypy antes de cada commit.
 - **Tests:** todo código nuevo o bug corregido viene con su test en `tests/`. Si arreglás un bug, el test debería fallar sin tu fix.
 - **Compatibilidad:** el código tiene que funcionar en Python 3.11.
 - **Dependencias:** evitá sumar dependencias obligatorias; si son necesarias, que sean un extra opcional en `pyproject.toml` (como `async`). Si tocás dependencias, commiteá también el `uv.lock` actualizado.
-- **API pública:** si cambiás o agregás algo de la API o de la CLI, actualizá el README en el mismo PR. Evitá romper compatibilidad; si es inevitable, explicalo en el PR.
+- **API pública:** si cambiás o agregás algo de la API o de la CLI, actualizá la documentación (`docs/`) en el mismo PR. Evitá romper compatibilidad; si es inevitable, explicalo en el PR.
+- **Sitio de documentación:** las páginas están en `docs/` y la referencia de la API sale de los docstrings. Para verlo localmente: `npm ci` y `npm run docs:dev` (necesita Node 24). La CI construye el sitio en cada PR y falla si un enlace interno no lleva a ninguna página.
 - **Idioma:** la documentación y los issues van en español; el código, los nombres y los docstrings, en inglés (como el resto del repo).
 
 ## Pull requests
