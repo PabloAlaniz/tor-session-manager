@@ -166,9 +166,12 @@ def test_async_proxy_overrides_rejected(key):
 
 
 def test_async_unavailable_tor_never_connects_direct(monkeypatch, hostile_environment):
-    connections = _refuse_all_connections(monkeypatch)
+    connections: list = []
 
     async def run():
+        # Patched once the loop exists: on Windows the event loop opens a
+        # loopback socket pair of its own when it starts.
+        connections.extend([_refuse_all_connections(monkeypatch)])
         client = TorClientAsync(socks_port=19050)
         client._session = client._new_session()
         try:
@@ -178,8 +181,9 @@ def test_async_unavailable_tor_never_connects_direct(monkeypatch, hostile_enviro
             await client._session.aclose()
 
     asyncio.run(run())
-    assert connections
-    assert all(address == ("127.0.0.1", 19050) for address in connections)
+    (attempts,) = connections
+    assert attempts
+    assert all(address == ("127.0.0.1", 19050) for address in attempts)
 
 
 def test_custom_ca_is_explicit_and_reaches_every_client(monkeypatch):

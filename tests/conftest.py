@@ -77,10 +77,13 @@ class FakeTor:
     def _reply(self, command, state):
         verb, _, arg = command.partition(" ")
         if verb == "PROTOCOLINFO":
+            # Tor sends the path as a quoted string, backslashes escaped
+            # (they are the path separator on Windows).
+            cookie_file = str(self.cookie_file).replace("\\", "\\\\")
             return (
                 "250-PROTOCOLINFO 1\r\n"
                 f"250-AUTH METHODS={','.join(self.methods)} "
-                f'COOKIEFILE="{self.cookie_file}"\r\n'
+                f'COOKIEFILE="{cookie_file}"\r\n'
                 '250-VERSION Tor="0.4.8.13"\r\n250 OK\r\n'
             )
         if verb == "AUTHCHALLENGE":
