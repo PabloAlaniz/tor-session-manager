@@ -73,6 +73,8 @@ PRs chicos y enfocados se revisan más rápido que uno grande que toca muchas co
 
 Son automáticas. [release-please](https://github.com/googleapis/release-please) mantiene abierto un PR con la próxima versión y el `CHANGELOG.md`, calculados a partir de los títulos de los PRs mergeados (`feat` sube la minor, `fix` la patch). Cuando el maintainer mergea ese PR, el workflow `publish.yml` crea el tag y el GitHub Release y sube el paquete a PyPI. No bumpees la versión ni edites el changelog en tu PR.
 
+Ese PR lo abre el workflow con su propio token, así que sus checks quedan esperando a que el maintainer apruebe las corridas ("Approve and run") antes de poder mergearlo.
+
 ## ¿Dudas?
 
 Abrí un issue con la pregunta. ¡Gracias por contribuir! 🧅
