@@ -1,29 +1,106 @@
 # Configurar Tor
 
-Necesitás Tor corriendo localmente con el puerto de control habilitado:
+La librería no trae Tor: controla uno que ya está corriendo en la misma máquina. Necesita dos
+puertos en `127.0.0.1`:
 
-**macOS (Homebrew):**
-```bash
-brew install tor
-# Editá /opt/homebrew/etc/tor/torrc y agregá:
-#   ControlPort 9051
-#   CookieAuthentication 1
-brew services start tor
+- el **puerto SOCKS** (9050 por defecto), por donde sale el tráfico;
+- el **puerto de control** (9051 por defecto), por donde se le pide a Tor que rote, se consulta el
+  estado de los circuitos y se elige el nodo de salida. Viene deshabilitado y hay que activarlo.
+
+## Instalar y habilitar el puerto de control
+
+Agregá estas dos líneas al `torrc` y reiniciá Tor:
+
+```
+ControlPort 9051
+CookieAuthentication 1
 ```
 
-**Linux (Ubuntu/Debian):**
+**macOS (Homebrew):**
+
+```bash
+brew install tor
+# El torrc está en /opt/homebrew/etc/tor/torrc (Apple Silicon)
+# o en /usr/local/etc/tor/torrc (Intel)
+brew services restart tor
+```
+
+**Linux (Debian/Ubuntu):**
+
 ```bash
 sudo apt install tor
-# Editá /etc/tor/torrc y descomentá/agregá:
-#   ControlPort 9051
-#   CookieAuthentication 1
+# El torrc está en /etc/tor/torrc
 sudo systemctl restart tor
 ```
 
-**Windows:**
-Descargá desde [torproject.org](https://www.torproject.org/download/) y configurá `torrc`.
+**Windows:** instalá el *Expert Bundle* desde
+[torproject.org](https://www.torproject.org/download/tor/) y editá el `torrc` que usa.
 
-## Puertos Personalizados
+**Tor Browser:** trae su propio Tor, que escucha en **9150** (SOCKS) y **9151** (control) mientras
+el navegador está abierto. Sirve para probar:
+
+```python
+client = TorClient(socks_port=9150, control_port=9151)
+```
+
+## Autenticación
+
+El puerto de control permite reconfigurar Tor, así que siempre conviene que pida autenticación.
+El cliente usa, en este orden, lo que Tor ofrezca:
+
+1. sin autenticación, si Tor no la pide;
+2. password, si pasaste uno;
+3. cookie (`SAFECOOKIE`).
+
+### Cookie (recomendada)
+
+Con `CookieAuthentication 1`, Tor escribe un archivo con una clave aleatoria y acepta a quien pueda
+leerlo. No hay nada que configurar en el cliente:
+
+```python
+client = TorClient()
+```
+
+Tu usuario tiene que poder leer ese archivo. En Debian y Ubuntu pertenece al usuario `debian-tor`,
+así que hay que sumarse al grupo:
+
+```bash
+sudo usermod -aG debian-tor "$USER"   # y volver a iniciar sesión
+```
+
+Si aun así no se puede leer, permití la lectura por grupo en `/etc/tor/torrc`:
+
+```
+CookieAuthFileGroupReadable 1
+```
+
+Si no, el error es `ControlAuthError: Cannot read Tor's auth cookie`.
+
+La librería solo usa `SAFECOOKIE`, donde ninguna de las dos partes envía la clave. No usa el método
+`COOKIE` en claro.
+
+### Password
+
+Generá el hash y ponelo en el `torrc`:
+
+```bash
+tor --hash-password "tu_password"
+# imprime algo como 16:872860B7...EC4C
+```
+
+```
+ControlPort 9051
+HashedControlPassword 16:<el hash que imprimió>
+```
+
+```python
+client = TorClient(password="tu_password")
+```
+
+En la CLI, evitá `--password`: queda a la vista en la lista de procesos. Usá `--password-file` o la
+variable `TOR_CONTROL_PASSWORD` (ver [CLI](./cli.md)).
+
+## Puertos personalizados
 
 ```python
 client = TorClient(
@@ -32,25 +109,43 @@ client = TorClient(
 )
 ```
 
-## Autenticación por Password
+Tienen que coincidir con `ControlPort` y `SocksPort` del `torrc`.
 
-Si usás password auth en lugar de cookie auth:
+## Tor en un contenedor
 
-```python
-client = TorClient(password="tu_password_de_control")
+`TorClient` se conecta siempre a `127.0.0.1`. Si Tor corre en Docker, publicá los dos puertos solo
+en la interfaz local y usá password, porque el archivo de cookie queda dentro del contenedor:
+
+```bash
+docker run -p 127.0.0.1:9050:9050 -p 127.0.0.1:9051:9051 ...
 ```
 
-## Logging
+Dentro del contenedor Tor tiene que escuchar en todas las interfaces (`SocksPort 0.0.0.0:9050`,
+`ControlPort 0.0.0.0:9051`) con `HashedControlPassword`.
 
-Habilitá debug logging para ver qué está pasando:
+## No expongas el puerto de control
 
-```python
-import logging
+Quien llega al puerto de control y se autentica puede cambiar la configuración de Tor, incluido
+por dónde sale tu tráfico. Dejalo en `127.0.0.1`, con autenticación, y nunca lo publiques en una
+interfaz de red.
 
-logging.basicConfig(level=logging.DEBUG)
+## Opciones de Tor que la librería da por sentadas
+
+- **`IsolateSOCKSAuth`** (activa por defecto en `SocksPort`): hace que conexiones con credenciales
+  SOCKS distintas usen circuitos distintos. De eso depende el [pool de circuitos](./guias/pool.md).
+  No la desactives.
+- **`ExitNodes` y `StrictNodes`**: [elegir el nodo de salida](./guias/nodo-de-salida.md) las cambia
+  en el Tor que está corriendo. El cambio afecta a todas las aplicaciones que usen ese Tor y dura
+  hasta que se limpia con `reset_exit_nodes()` o se reinicia Tor.
+
+## Verificar la instalación
+
+```bash
+tor-session status
 ```
 
-## Testeando tu Setup
+Revisa por separado el controlador, la autenticación, el bootstrap, el puerto SOCKS y la salida a
+Internet, y dice cuál falla. Desde Python:
 
 ```python
 from tor_session_manager import TorClient
@@ -64,3 +159,18 @@ if client.is_ready():
 else:
     print("❌ Tor no está listo - verificá la instalación")
 ```
+
+`is_ready()` devuelve `False` si Tor no está corriendo o todavía no terminó de conectarse, y lanza
+`ControlAuthError` si está corriendo pero rechaza las credenciales.
+
+## Logging
+
+Para ver qué hace la librería:
+
+```python
+import logging
+
+logging.basicConfig(level=logging.DEBUG)
+```
+
+Si algo no funciona, seguí con [Troubleshooting](./troubleshooting.md).

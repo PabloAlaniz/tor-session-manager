@@ -95,7 +95,7 @@ Todo el tráfico de la librería sale por el puerto SOCKS de Tor con `socks5h`: 
 dentro de Tor, no hay fallback a conexión directa y las variables de entorno de proxy no cambian
 la ruta. Eso no equivale a anonimato: no protege de exits maliciosos, de la correlación de tráfico
 ni de lo que tu propio código revele. El detalle está en
-[Política de enrutamiento](https://pabloalaniz.github.io/tor-session-manager/enrutamiento).
+[Qué garantiza y qué no](https://pabloalaniz.github.io/tor-session-manager/modelo-de-amenazas).
 
 ## Más
 

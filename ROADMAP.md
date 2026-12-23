@@ -1,6 +1,6 @@
 # Roadmap — tor-session-manager
 
-*Actualizado: 2026-12-17*
+*Actualizado: 2026-12-23*
 
 Único documento de planificación del proyecto: qué está hecho y qué ideas quedan por evaluar.
 El detalle de cada versión publicada está en [`CHANGELOG.md`](CHANGELOG.md).
@@ -19,11 +19,11 @@ Todo dentro de los usos legítimos descritos en el README y en `CONTRIBUTING.md`
 
 ## Hecho
 
-### Funcionalidad (v1.0 → v1.10)
+### Funcionalidad (v1.0 → v2.0)
 
 | Área | Qué hay | Módulo |
 |------|---------|--------|
-| ⚡🛡️ Robustez | IP checkers con fallback, `wait_for_new_ip()`, reintentos con backoff | `ip_checkers.py`, `client.py` |
+| ⚡🛡️ Robustez | IP checkers con fallback, `wait_for_new_ip()`, rotación que descarta conexiones y cookies | `ip_checkers.py`, `client.py` |
 | ⚡ Introspección | `get_circuit_info()`, `get_exit_country()`, `list_circuits()` | `circuits.py` |
 | ⚡ Medición | `measure_latency()`, `measure_throughput()`, `benchmark()`, `CircuitHealth` | `quality.py` |
 | 🛡️ Selección de exit | `new_circuit()`, `set_exit_country()`, `pinned_exit()` | `exits.py` |
@@ -35,7 +35,7 @@ Todo dentro de los usos legítimos descritos en el README y en `CONTRIBUTING.md`
 | Producto | CLI `tor-session`, salida JSON, fixture de pytest, `py.typed` | `cli.py`, `pytest_plugin.py` |
 | 🔌 Stack | HTTP con `httpx` (sync y async), controlador propio del puerto de control | `transport.py`, `control/` |
 
-En PyPI están publicadas la 1.0.0 y la 1.10.0; las versiones intermedias fueron hitos internos.
+En PyPI están publicadas la 1.0.0, la 1.10.0, la 1.11.0 y la 2.0.0; las versiones intermedias fueron hitos internos.
 
 ### Proyecto e infraestructura (v2.0)
 
@@ -65,7 +65,7 @@ Sin fechas ni compromiso: es la lista de lo que vale la pena evaluar, ordenada p
 
 - **Hecho: controlador propio.** `tor_session_manager.control` habla el protocolo de control con la
   stdlib, en sync y asyncio, y lanza Tor para bridges. stem queda como backend opcional
-  (`control_backend="stem"`). Falta: retirar el backend stem cuando el propio tenga uso real.
+  (`control_backend="stem"`), ya deprecado. Falta: retirarlo cuando el propio tenga uso real.
 - **Descartado: [aiostem](https://pypi.org/project/aiostem/).** Solo async y arrastra `pydantic` y
   `cryptography`, más pesado que el problema.
 - **Seguir a [Arti](https://blog.torproject.org/arti_2_6_0_released/).** El cliente en Rust del Tor
@@ -110,8 +110,9 @@ Sin fechas ni compromiso: es la lista de lo que vale la pena evaluar, ordenada p
 
 - **Tor del sistema, no embebido.** La librería controla un Tor ya instalado (o uno que lanza para
   bridges) en vez de traer su propia implementación: es más liviana y deja el control al usuario.
-- **stem como controlador, por ahora.** Fue la librería oficial y su API es estable, pero ya casi no
-  se mantiene; ver la idea 2.
+- **Controlador propio en lugar de stem.** stem fue la librería oficial, pero ya casi no se
+  mantiene. El puerto de control se maneja con un cliente propio, sin dependencias; stem queda
+  como backend opcional y deprecado.
 - **`socks5h` siempre.** La `h` hace que el DNS se resuelva dentro de Tor; sin ella, las consultas
   DNS exponen la IP real.
 - **SemVer y Conventional Commits.** `feat` sube la minor, `fix` la patch, y los cambios

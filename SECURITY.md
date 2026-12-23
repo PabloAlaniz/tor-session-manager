@@ -30,7 +30,7 @@ Pedimos no divulgar públicamente el problema hasta que haya una versión correg
 
 ## Alcance
 
-Están dentro del alcance los problemas de **esta librería**, por ejemplo:
+Qué garantiza la librería y qué no está descrito en [Qué garantiza y qué no](https://pabloalaniz.github.io/tor-session-manager/modelo-de-amenazas). Están dentro del alcance los problemas de **esta librería**, por ejemplo:
 
 - Tráfico (requests, DNS) que sale por fuera del proxy SOCKS cuando la librería indica que va por Tor.
 - Exposición o manejo inseguro de credenciales del ControlPort (password, cookie).
