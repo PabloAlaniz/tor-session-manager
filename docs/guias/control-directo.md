@@ -22,9 +22,11 @@ Con password: `open_controller(9051, password="...")`. En asyncio:
 import asyncio
 from tor_session_manager.control import open_async_controller
 
+
 async def main():
     async with await open_async_controller(9051) as controller:
         print(await controller.get_info("status/bootstrap-phase"))
+
 
 asyncio.run(main())
 ```
@@ -35,7 +37,7 @@ Para otra dirección, o para separar la conexión de la autenticación, están l
 from tor_session_manager.control import Controller
 
 controller = Controller.from_port(address="127.0.0.1", port=9051, timeout=10)
-controller.authenticate()   # o authenticate("password")
+controller.authenticate()  # o authenticate("password")
 ...
 controller.close()
 ```
