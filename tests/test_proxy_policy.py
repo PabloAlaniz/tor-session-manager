@@ -10,6 +10,7 @@ and nothing in the environment can change that.
 
 import asyncio
 import socket
+import sys
 
 import httpx
 import pytest
@@ -165,6 +166,11 @@ def test_async_proxy_overrides_rejected(key):
         asyncio.run(TorClientAsync().request("https://target.invalid", **{key: None}))
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="asyncio's proactor loop connects without socket.connect, so the "
+    "attempts cannot be observed this way; the blocking test covers the policy",
+)
 def test_async_unavailable_tor_never_connects_direct(monkeypatch, hostile_environment):
     connections: list = []
 
