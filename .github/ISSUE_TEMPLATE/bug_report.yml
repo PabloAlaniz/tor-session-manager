@@ -16,7 +16,7 @@ body:
       options:
         - label: Busqué entre los issues existentes y no encontré uno igual.
           required: true
-        - label: Revisé la sección Troubleshooting del README.
+        - label: Revisé la página de [Troubleshooting](https://pabloalaniz.github.io/tor-session-manager/troubleshooting).
           required: true
 
   - type: textarea

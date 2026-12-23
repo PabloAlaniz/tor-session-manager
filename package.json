@@ -1,0 +1,15 @@
+{
+  "name": "tor-session-manager-docs",
+  "private": true,
+  "description": "Sitio de documentación de tor-session-manager",
+  "type": "module",
+  "scripts": {
+    "docs:api": "uv run python tools/gen_api.py",
+    "docs:dev": "npm run docs:api && vitepress dev docs",
+    "docs:build": "npm run docs:api && vitepress build docs",
+    "docs:preview": "vitepress preview docs"
+  },
+  "devDependencies": {
+    "vitepress": "2.0.0-alpha.21"
+  }
+}

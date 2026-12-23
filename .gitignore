@@ -37,3 +37,9 @@ Thumbs.db
 # Local config
 .env
 *.local
+
+# Documentation site
+node_modules/
+docs/.vitepress/dist/
+docs/.vitepress/cache/
+docs/api/

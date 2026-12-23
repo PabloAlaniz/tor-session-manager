@@ -45,6 +45,8 @@ dependencies = [
 
 [project.urls]
 Homepage = "https://github.com/PabloAlaniz/tor-session-manager"
+Documentation = "https://pabloalaniz.github.io/tor-session-manager/"
+Changelog = "https://github.com/PabloAlaniz/tor-session-manager/blob/main/CHANGELOG.md"
 Repository = "https://github.com/PabloAlaniz/tor-session-manager"
 Issues = "https://github.com/PabloAlaniz/tor-session-manager/issues"
 
