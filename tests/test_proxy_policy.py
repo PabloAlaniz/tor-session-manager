@@ -93,10 +93,9 @@ def test_pool_lanes_are_isolated_by_socks_credentials(fake_socks):
     with pool:
         for lane in pool.circuits:
             lane.session.get("http://target.invalid/")
-    assert [(c["username"], c["password"]) for c in proxy.connects] == [
-        ("tsm1", "tsm1"),
-        ("tsm2", "tsm2"),
-    ]
+    credentials = [(c["username"], c["password"]) for c in proxy.connects]
+    assert [user.split("-")[0] for user, _ in credentials] == ["tsm1", "tsm2"]
+    assert len(set(credentials)) == 2 and all(secret for _, secret in credentials)
 
 
 @pytest.mark.parametrize("scheme", ["http", "https"])

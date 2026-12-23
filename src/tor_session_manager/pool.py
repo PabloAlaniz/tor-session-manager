@@ -13,6 +13,7 @@ attachment needed.
 """
 
 import logging
+import secrets
 from dataclasses import dataclass
 from typing import Self
 
@@ -80,12 +81,20 @@ class CircuitPool:
         self.circuits: list[PooledCircuit] = []
         self.pinned: PooledCircuit | None = None
         self._counter = 0
+        # Tor shares a circuit between connections with the same SOCKS
+        # credentials, whoever opens them. A random part keeps this pool's
+        # lanes apart from any other pool or process using the same Tor.
+        self._isolation = secrets.token_hex(8)
 
     def _new_lane(self) -> PooledCircuit:
         """Create a new lane with a unique SOCKS credential (fresh circuit)."""
         self._counter += 1
         name = f"tsm{self._counter}"
-        url = proxy_url(self.client.socks_port, username=name, password=name)
+        url = proxy_url(
+            self.client.socks_port,
+            username=f"{name}-{self._isolation}",
+            password=secrets.token_hex(16),
+        )
         session = make_client(
             url,
             verify=getattr(self.client, "verify", True),

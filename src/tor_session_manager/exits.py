@@ -12,6 +12,7 @@ Pure helpers, testable without a running Tor daemon.
 import re
 
 _COUNTRY_RE = re.compile(r"[a-z]{2}")
+_FINGERPRINT_RE = re.compile(r"[0-9A-Fa-f]{40}")
 
 
 def normalize_country(cc: str) -> str:
@@ -35,10 +36,12 @@ def normalize_country(cc: str) -> str:
 
 def _normalize_fingerprint(fingerprint: str) -> str:
     """Normalize a relay fingerprint to the ``$FINGERPRINT`` token form."""
-    fp = (fingerprint or "").strip()
-    if not fp:
-        raise ValueError("Empty fingerprint")
-    return fp if fp.startswith("$") else f"${fp}"
+    fp = (fingerprint or "").strip().removeprefix("$")
+    if not _FINGERPRINT_RE.fullmatch(fp):
+        raise ValueError(
+            f"Invalid relay fingerprint: {fingerprint!r} (expected 40 hex digits)"
+        )
+    return f"${fp.upper()}"
 
 
 def format_exit_nodes(

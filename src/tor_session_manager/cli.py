@@ -13,6 +13,7 @@ Usage::
 
 import argparse
 import json
+import os
 import sys
 from collections.abc import Callable
 from typing import Any
@@ -21,6 +22,8 @@ from . import __version__
 from .client import TorClient
 from .diagnostics import collect_diagnostics, error_message
 from .exceptions import TorSessionError
+
+PASSWORD_ENV = "TOR_CONTROL_PASSWORD"
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -74,7 +77,20 @@ def _add_common_arguments(parser, suppress_defaults=False):
     parser.add_argument(
         "--socks-port", type=_port, default=default(TorClient.DEFAULT_SOCKS_PORT)
     )
-    parser.add_argument("--password", default=default(None))
+    parser.add_argument(
+        "--password",
+        default=default(None),
+        help=(
+            "Control port password. Visible to other users in the process "
+            f"list: prefer --password-file or the {PASSWORD_ENV} variable."
+        ),
+    )
+    parser.add_argument(
+        "--password-file",
+        default=default(None),
+        metavar="PATH",
+        help="Read the control port password from the first line of PATH.",
+    )
     parser.add_argument(
         "--json",
         action="store_true",
@@ -185,19 +201,35 @@ _COMMANDS = {
 }
 
 
+def _password(args: argparse.Namespace, parser: argparse.ArgumentParser) -> str | None:
+    """The control password: --password, --password-file, then the environment."""
+    if args.password is not None and args.password_file is not None:
+        parser.error("--password and --password-file are mutually exclusive")
+    if args.password is not None:
+        return str(args.password)
+    if args.password_file is not None:
+        try:
+            with open(args.password_file, encoding="utf-8") as password_file:
+                return password_file.readline().rstrip("\r\n")
+        except OSError as error:
+            parser.error(f"cannot read --password-file: {error}")
+    return os.environ.get(PASSWORD_ENV) or None
+
+
 def main(argv: list | None = None) -> int:
     parser = _build_parser()
     args = parser.parse_args(argv)
+    password = _password(args, parser)
 
     client = TorClient(
         control_port=args.control_port,
         socks_port=args.socks_port,
-        password=args.password,
+        password=password,
     )
     try:
         return _COMMANDS[args.command](client, args.json)
     except TorSessionError as error:
-        message = error_message(error, args.password)
+        message = error_message(error, password)
         if args.json:
             print(json.dumps({"error": message}))
         else:

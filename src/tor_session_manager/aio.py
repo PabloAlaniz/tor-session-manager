@@ -213,8 +213,9 @@ class TorClientAsync:
     ) -> None:
         exit_nodes = format_exit_nodes(countries=countries, fingerprints=fingerprints)
         async with await self._controller() as controller:
-            await controller.set_conf("ExitNodes", exit_nodes)
-            await controller.set_conf("StrictNodes", "1" if strict else "0")
+            await controller.set_options(
+                {"ExitNodes": exit_nodes, "StrictNodes": "1" if strict else "0"}
+            )
 
     async def set_exit_country(self, country: str, strict: bool = True) -> None:
         await self.set_exit_nodes(countries=[country], strict=strict)

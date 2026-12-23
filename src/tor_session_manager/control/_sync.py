@@ -2,7 +2,7 @@
 
 import socket
 import threading
-from collections.abc import Generator, Iterable
+from collections.abc import Generator, Iterable, Mapping
 from typing import Self, TypeVar
 
 from ..exceptions import ControlSocketError
@@ -53,8 +53,13 @@ class Controller:
             raise ControlSocketError("Control connection is closed")
         try:
             self._socket.sendall(command.encode() + b"\r\n")
+            received = 0
             while True:
-                line = proto.decode_line(self._file.readline(proto.MAX_LINE))
+                raw = self._file.readline(proto.MAX_LINE)
+                received += len(raw)
+                if received > proto.MAX_REPLY:
+                    raise ControlSocketError("Control reply is too large")
+                line = proto.decode_line(raw)
                 reply = self._parser.feed(line)
                 if reply is not None and not reply.is_event:
                     return reply
@@ -88,6 +93,10 @@ class Controller:
 
     def set_conf(self, key: str, value: str | Iterable[str]) -> None:
         self._run(proto.set_conf(key, value))
+
+    def set_options(self, options: Mapping[str, str | Iterable[str]]) -> None:
+        """Set several options in one SETCONF: all of them apply, or none."""
+        self._run(proto.set_options(options))
 
     def reset_conf(self, *keys: str) -> None:
         self._run(proto.reset_conf(*keys))

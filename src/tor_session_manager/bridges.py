@@ -37,6 +37,7 @@ KNOWN_TRANSPORTS: dict[str, str] = {
 
 _FINGERPRINT_RE = re.compile(r"[A-Fa-f0-9]{40}")
 _ADDRESS_RE = re.compile(r"\[?[0-9A-Fa-f.:]+\]?:\d+")
+_TRANSPORT_RE = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 @dataclass
@@ -81,6 +82,8 @@ def parse_bridge_line(line: str) -> Bridge:
     if not _ADDRESS_RE.fullmatch(tokens[0]):
         transport = tokens[0]
         tokens = tokens[1:]
+        if not _TRANSPORT_RE.fullmatch(transport):
+            raise BridgeConfigError(f"Invalid transport name in bridge line: {line!r}")
 
     if not tokens or not _ADDRESS_RE.fullmatch(tokens[0]):
         raise BridgeConfigError(f"No valid address found in bridge line: {line!r}")
@@ -111,12 +114,20 @@ def transport_binary(transport: str, path: str | None = None) -> str:
         The resolved executable path.
 
     Raises:
-        BridgeConfigError: If the binary cannot be found.
+        BridgeConfigError: If the binary cannot be found, or the transport is
+            not a known one and no explicit path is given. Tor runs this
+            binary, so a name taken from a bridge line never picks it.
     """
     if path:
         return path
 
-    candidate = KNOWN_TRANSPORTS.get(transport, transport)
+    candidate = KNOWN_TRANSPORTS.get(transport)
+    if candidate is None:
+        raise BridgeConfigError(
+            f"Unknown pluggable transport '{transport}'. Known transports: "
+            f"{', '.join(sorted(KNOWN_TRANSPORTS))}. For another one, pass its "
+            f"binary via transport_paths."
+        )
     resolved = shutil.which(candidate)
     if not resolved:
         raise BridgeConfigError(

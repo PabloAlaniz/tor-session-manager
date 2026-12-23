@@ -101,7 +101,8 @@ def test_pool_lanes_keep_their_socks_credentials(fake_socks):
     with client.circuit_pool(2).build() as pool:
         for lane in pool.circuits:
             lane.session.get("http://target.invalid/", timeout=5)
-    assert [c["username"] for c in proxy.connects] == ["tsm1", "tsm2"]
+    users = [c["username"] for c in proxy.connects]
+    assert [user.split("-")[0] for user in users] == ["tsm1", "tsm2"]
     assert all(c["atyp"] == DOMAIN for c in proxy.connects)
 
 

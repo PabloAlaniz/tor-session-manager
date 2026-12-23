@@ -152,7 +152,7 @@ TorClient(
 ```
 
 > 🎛️ **Controlador propio:** el puerto de control se maneja con un cliente propio, sin
-> dependencias (autenticación NULL, password, `SAFECOOKIE` y `COOKIE`; `GETINFO`, `SIGNAL`,
+> dependencias (autenticación NULL, password y `SAFECOOKIE`; `GETINFO`, `SIGNAL`,
 > `SETCONF`/`RESETCONF`). `control_backend="stem"` mantiene la implementación anterior basada en
 > stem, solo en el cliente sync; está deprecado (emite `DeprecationWarning`) y se va a quitar en
 > una versión futura. Para usar el controlador propio directo, incluso desde asyncio, está
@@ -296,7 +296,8 @@ Cada "lane" del pool es un circuito **independiente**: se logra dándole a cada 
 una credencial SOCKS distinta, y Tor (con `IsolateSOCKSAuth`, activo por defecto) rutea cada
 credencial por un circuito separado. `PooledCircuit` expone `session`, `proxy_url`, `proxies`, `health`
 (`CircuitHealth`) y `exit_ip`. `drop(circuit)` recicla un lane (nueva credencial = circuito nuevo),
-útil para descartar uno lento o bloqueado.
+útil para descartar uno lento o bloqueado. Las credenciales llevan una parte aleatoria, así que los
+lanes tampoco comparten circuito con otro pool u otro proceso que use el mismo Tor.
 
 ### Detección de bloqueo del destino y auto-rotación
 
@@ -397,7 +398,8 @@ proc.terminate()  # cerrar el Tor gestionado al terminar
 > ⚠️ **Binarios de los transports:** `obfs4proxy`, `snowflake-client`, etc. **no** vienen con la
 > librería — tienen que estar instalados y en el `PATH` (o pasás la ruta con
 > `transport_paths={"obfs4": "/ruta/obfs4proxy"}`). Si falta el binario, se levanta `BridgeConfigError`
-> con un mensaje claro.
+> con un mensaje claro. Para un transport que la librería no conoce hay que pasar su ruta en
+> `transport_paths`: el nombre que viene en una bridge line nunca elige qué binario ejecuta Tor.
 
 `UseBridges`/`Bridge`/`ClientTransportPlugin` son opciones de *arranque* de Tor (no se pueden encender
 en un Tor ya corriendo), por eso el flujo soportado es lanzar un Tor propio. También podés usar
@@ -497,11 +499,13 @@ tor-session benchmark          # latencia + throughput del circuito
 tor-session status --json      # snapshot completo en JSON (para monitoreo)
 ```
 
-Flags comunes: `--control-port`, `--socks-port`, `--password` y `--json` (salida machine-readable).
+Flags comunes: `--control-port`, `--socks-port`, `--password`, `--password-file` y `--json` (salida
+machine-readable).
 Se aceptan antes o después del subcomando: `tor-session --json status` y
 `tor-session status --json` son equivalentes. Los puertos deben estar entre 1 y 65535.
-Preferí autenticación por cookie: un password pasado como argumento puede ser visible
-en el historial del shell o la lista de procesos.
+Preferí autenticación por cookie. Si usás password, un valor pasado con `--password` puede ser
+visible en el historial del shell o la lista de procesos: usá `--password-file RUTA` (se lee la
+primera línea) o la variable de entorno `TOR_CONTROL_PASSWORD`.
 
 `status` conserva los campos `version`, `ready`, `ip`, `exit_country`, `num_circuits` y
 `health`, y agrega `checks` y `errors`. Cada check usa `ok`, `failed` o `not_checked`:
@@ -763,6 +767,8 @@ La 2.0 cambia el stack HTTP de `requests` + `aiohttp` a `httpx`, y requiere Pyth
 | Un comando rechazado por Tor salía como `TorConnectionError` o como excepción de `stem` | Sale como `ControlReplyError`, que no es `TorConnectionError` (ver [Excepciones](#excepciones)) |
 | `launch_bridged_tor()` lanzaba `OSError` | Lanza `TorLaunchError`, que también es `OSError` |
 | `control_backend="stem"` | Sigue funcionando con el extra `[stem]`, pero está deprecado |
+| Fingerprints de exit de cualquier largo | `set_exit_nodes(fingerprints=...)` exige 40 dígitos hexadecimales |
+| Transports desconocidos se buscaban en el `PATH` | Hay que pasar su binario en `transport_paths` |
 | `CircuitPool.pinned_proxies` para `requests` | Sigue igual; además `pinned_proxy_url` y `PooledCircuit.proxy_url` para `httpx` |
 | Python 3.10 | Python 3.11+ |
 

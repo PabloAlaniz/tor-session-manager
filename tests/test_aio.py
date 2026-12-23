@@ -161,8 +161,7 @@ def test_control_operations_use_the_async_controller(fake_tor):
 
     asyncio.run(scenario())
     assert "SIGNAL NEWNYM" in tor.commands
-    assert 'SETCONF ExitNodes="{de}"' in tor.commands
-    assert 'SETCONF StrictNodes="0"' in tor.commands
+    assert 'SETCONF ExitNodes="{de}" StrictNodes="0"' in tor.commands
     assert "RESETCONF ExitNodes StrictNodes" in tor.commands
 
 

@@ -80,7 +80,7 @@ def test_foreign_controller_errors_become_controller_errors(monkeypatch):
         def __exit__(self, *exc):
             return False
 
-        def set_conf(self, *args):
+        def set_options(self, *args):
             raise RuntimeError("backend exploded")
 
     client = TorClient()

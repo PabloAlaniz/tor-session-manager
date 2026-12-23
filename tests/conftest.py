@@ -5,6 +5,7 @@ import hmac
 import secrets
 import socket
 import threading
+import time
 
 import pytest
 
@@ -38,6 +39,7 @@ class FakeTor:
         self.tamper_server_hash = False
         self.raw_reply: bytes | None = None
         self.conf_error: str | None = None
+        self.delays: dict[str, float] = {}
         self._server = socket.socket()
         self._server.bind(("127.0.0.1", 0))
         self._server.listen(8)
@@ -65,6 +67,8 @@ class FakeTor:
                 if self.raw_reply is not None:
                     conn.sendall(self.raw_reply)
                     return
+                if command in self.delays:
+                    time.sleep(self.delays[command])
                 for event in self.events_before_reply:
                     conn.sendall(event.encode() + b"\r\n")
                 conn.sendall(self._reply(command, state).encode())

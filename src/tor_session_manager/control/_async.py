@@ -1,7 +1,7 @@
 """asyncio control-port connection (same flows as the blocking one)."""
 
 import asyncio
-from collections.abc import Generator, Iterable
+from collections.abc import Generator, Iterable, Mapping
 from typing import Self, TypeVar
 
 from ..exceptions import ControlSocketError
@@ -66,8 +66,12 @@ class AsyncController:
         try:
             self._writer.write(command.encode() + b"\r\n")
             await asyncio.wait_for(self._writer.drain(), self._timeout)
+            received = 0
             while True:
                 raw = await asyncio.wait_for(self._readline(), self._timeout)
+                received += len(raw)
+                if received > proto.MAX_REPLY:
+                    raise ControlSocketError("Control reply is too large")
                 reply = self._parser.feed(proto.decode_line(raw))
                 if reply is not None and not reply.is_event:
                     return reply
@@ -76,6 +80,12 @@ class AsyncController:
             raise ControlSocketError(f"Control connection failed: {error}") from error
         except ControlSocketError:
             await self.close()
+            raise
+        except asyncio.CancelledError:
+            # The reply to this command may still arrive: the connection can no
+            # longer be trusted to answer the next one, so it is dropped.
+            self._closed = True
+            self._writer.close()
             raise
 
     async def _run(self, flow: Generator[str, proto.Reply, _T]) -> _T:
@@ -101,6 +111,10 @@ class AsyncController:
 
     async def set_conf(self, key: str, value: str | Iterable[str]) -> None:
         await self._run(proto.set_conf(key, value))
+
+    async def set_options(self, options: Mapping[str, str | Iterable[str]]) -> None:
+        """Set several options in one SETCONF: all of them apply, or none."""
+        await self._run(proto.set_options(options))
 
     async def reset_conf(self, *keys: str) -> None:
         await self._run(proto.reset_conf(*keys))

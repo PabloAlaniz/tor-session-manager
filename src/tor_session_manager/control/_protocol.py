@@ -16,12 +16,14 @@ import hashlib
 import hmac
 import re
 import secrets
-from collections.abc import Callable, Generator, Iterable
+from collections.abc import Callable, Generator, Iterable, Mapping
 from dataclasses import dataclass, field
 
 from ..exceptions import ControlAuthError, ControlReplyError, ControlSocketError
 
 MAX_LINE = 64 * 1024
+# Upper bound for everything read while waiting for one reply (events included).
+MAX_REPLY = 32 * 1024 * 1024
 
 _SERVER_KEY = b"Tor safe cookie authentication server-to-controller hash"
 _CLIENT_KEY = b"Tor safe cookie authentication controller-to-server hash"
@@ -243,7 +245,12 @@ def authenticate(
     password: str | None = None,
     read_cookie: Callable[[str], bytes] = _read_cookie,
 ) -> Generator[str, Reply, None]:
-    """PROTOCOLINFO, then the best method Tor offers (NULL, password, cookie)."""
+    """PROTOCOLINFO, then the best method Tor offers (NULL, password, cookie).
+
+    Cookie authentication is SAFECOOKIE only: both sides prove they know the
+    cookie without sending it. The plain COOKIE method would hand the cookie
+    to whatever is listening on the port, so it is never used.
+    """
     reply = expect_ok((yield "PROTOCOLINFO 1"), "PROTOCOLINFO")
     methods: set[str] = set()
     cookie_file = None
@@ -279,10 +286,13 @@ def authenticate(
         command = (
             "AUTHENTICATE " + hmac.new(_CLIENT_KEY, message, hashlib.sha256).hexdigest()
         )
-    elif "COOKIE" in methods and cookie_file:
-        command = "AUTHENTICATE " + read_cookie(cookie_file).hex()
     elif "HASHEDPASSWORD" in methods:
         raise ControlAuthError("Tor's control port requires a password")
+    elif "COOKIE" in methods:
+        raise ControlAuthError(
+            "The control port offers cookie authentication without SAFECOOKIE; "
+            "refusing to send the cookie in the clear"
+        )
     else:
         offered = ", ".join(sorted(methods)) or "none"
         raise ControlAuthError(f"No supported authentication method ({offered})")
@@ -307,12 +317,25 @@ def signal(name: str) -> Generator[str, Reply, None]:
     expect_ok((yield command), command)
 
 
-def set_conf(key: str, value: str | Iterable[str]) -> Generator[str, Reply, None]:
-    values = [value] if isinstance(value, str) else list(value)
-    key = _keyword(key)
-    pairs = " ".join(f"{key}={quote(v)}" for v in values) if values else key
-    command = f"SETCONF {pairs}"
+def set_options(
+    options: Mapping[str, str | Iterable[str]],
+) -> Generator[str, Reply, None]:
+    """One SETCONF for every option: Tor applies all of them or none."""
+    if not options:
+        raise ValueError("set_options needs at least one option")
+    pairs: list[str] = []
+    for key, value in options.items():
+        key = _keyword(key)
+        values = [value] if isinstance(value, str) else list(value)
+        pairs.extend(f"{key}={quote(v)}" for v in values)
+        if not values:
+            pairs.append(key)
+    command = "SETCONF " + " ".join(pairs)
     expect_ok((yield command), command)
+
+
+def set_conf(key: str, value: str | Iterable[str]) -> Generator[str, Reply, None]:
+    return set_options({key: value})
 
 
 def reset_conf(*keys: str) -> Generator[str, Reply, None]:
