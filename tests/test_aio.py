@@ -9,6 +9,7 @@ from tor_session_manager.aio import AsyncResponse, TorClientAsync
 from tor_session_manager.exceptions import (
     AllIPCheckersFailedError,
     BlockedResponseError,
+    ControlAuthError,
     TorConnectionError,
     TorNotReadyError,
     TorSessionError,
@@ -168,7 +169,10 @@ def test_control_operations_use_the_async_controller(fake_tor):
 def test_control_failures(fake_tor):
     tor = fake_tor(methods=["HASHEDPASSWORD"], password="right")
     client = TorClientAsync(control_port=tor.port, password="wrong")
-    assert asyncio.run(client.is_ready()) is False
+    with pytest.raises(ControlAuthError):
+        asyncio.run(client.is_ready())
+    with pytest.raises(ControlAuthError):
+        asyncio.run(client.__aenter__())
     with pytest.raises(TorConnectionError):
         asyncio.run(client.rotate())
 

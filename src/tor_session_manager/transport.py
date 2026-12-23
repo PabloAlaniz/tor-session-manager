@@ -18,6 +18,8 @@ libcurl's own ``NO_PROXY`` lookup pinned to "no exceptions".
 """
 
 import ssl
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Any, cast
 from urllib.parse import quote
 
@@ -127,6 +129,40 @@ def adapt_request_kwargs(kwargs: dict, impersonate: str | None) -> dict:
     if "content" in kwargs:
         kwargs["data"] = kwargs.pop("content")
     return kwargs
+
+
+def _as_httpx(error: Exception, curl: Any) -> httpx.HTTPError:
+    """The httpx exception that matches a curl_cffi one."""
+    kinds: list[tuple[type, type[httpx.HTTPError]]] = [
+        (curl.ConnectTimeout, httpx.ConnectTimeout),
+        (curl.Timeout, httpx.ReadTimeout),
+        (curl.ProxyError, httpx.ProxyError),
+        (curl.TooManyRedirects, httpx.TooManyRedirects),
+        (curl.ConnectionError, httpx.ConnectError),
+    ]
+    for curl_kind, httpx_kind in kinds:
+        if isinstance(error, curl_kind):
+            return httpx_kind(str(error))
+    return httpx.TransportError(str(error))
+
+
+@contextmanager
+def httpx_errors(impersonate: str | None) -> Iterator[None]:
+    """Raise a request's HTTP failures as httpx exceptions in both modes.
+
+    A ``curl_cffi`` session raises its own exception types; here they become
+    the matching ``httpx`` ones (the original stays as ``__cause__``), so
+    ``except httpx.HTTPError`` works with or without ``impersonate``.
+    """
+    if not impersonate:
+        yield
+        return
+    from curl_cffi.requests import exceptions as curl
+
+    try:
+        yield
+    except curl.RequestException as error:
+        raise _as_httpx(error, curl) from error
 
 
 async def aclose(session: Any) -> None:

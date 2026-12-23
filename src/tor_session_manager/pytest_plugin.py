@@ -9,13 +9,18 @@ running/ready, so suites don't hard-fail in environments without Tor.
 import pytest
 
 from .client import TorClient
+from .exceptions import TorConnectionError
 
 
 @pytest.fixture
 def tor_client():
     """Yield a ready :class:`TorClient`, or skip if Tor is unavailable."""
     client = TorClient()
-    if not client.is_ready():
+    try:
+        ready = client.is_ready()
+    except TorConnectionError as error:
+        pytest.skip(f"Tor rejected the control connection: {error}")
+    if not ready:
         pytest.skip("Tor is not running/ready; skipping Tor-dependent test")
     with client:
         yield client

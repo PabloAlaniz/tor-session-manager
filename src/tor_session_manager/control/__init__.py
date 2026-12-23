@@ -5,9 +5,11 @@ Covers what this library needs — authentication (NULL, password, SAFECOOKIE,
 COOKIE), ``GETINFO``, ``SIGNAL``, ``SETCONF``/``RESETCONF``, circuit listing,
 consensus lookups — for both blocking and asyncio code, plus launching a managed
 Tor process. ``backend="stem"`` keeps the previous stem-based implementation
-available while this one settles.
+available for blocking code; it is deprecated and will be removed.
 """
 
+import importlib.util
+import warnings
 from typing import Any
 
 from ._async import AsyncController
@@ -31,8 +33,21 @@ __all__ = [
 
 
 def check_backend(backend: str) -> str:
+    """Validate a backend name; ``"stem"`` warns and must be installed."""
     if backend not in BACKENDS:
         raise ValueError(f"control_backend must be one of {BACKENDS}, not {backend!r}")
+    if backend == "stem":
+        if importlib.util.find_spec("stem") is None:
+            raise ImportError(
+                'control_backend="stem" requires the optional extra: '
+                "pip install 'tor-session-manager[stem]'"
+            )
+        warnings.warn(
+            'control_backend="stem" is deprecated and will be removed in a '
+            "future release; the default native backend replaces it",
+            DeprecationWarning,
+            stacklevel=3,
+        )
     return backend
 
 
@@ -43,12 +58,14 @@ def open_controller(
     timeout: float | None = DEFAULT_TIMEOUT,
 ) -> Any:
     """Connect to ``port`` on localhost and authenticate; returns a controller."""
-    if check_backend(backend) == "stem":
+    if backend not in BACKENDS:
+        check_backend(backend)
+    if backend == "stem":
         from stem.control import Controller as StemController
 
         stem_controller = StemController.from_port(port=port)
         try:
-            if password:
+            if password is not None:
                 stem_controller.authenticate(password=password)
             else:
                 stem_controller.authenticate()

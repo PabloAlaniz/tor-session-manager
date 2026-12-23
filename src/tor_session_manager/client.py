@@ -17,6 +17,8 @@ from .circuits import CircuitInfo, parse_circuit
 from .control import check_backend, open_controller
 from .exceptions import (
     BlockedResponseError,
+    ControlAuthError,
+    ControllerError,
     IPFetchError,
     TorConnectionError,
     TorNotReadyError,
@@ -28,6 +30,7 @@ from .quality import CircuitHealth, measure_latency, measure_throughput
 from .transport import (
     Verify,
     adapt_request_kwargs,
+    httpx_errors,
     make_client,
     proxies_dict,
     proxy_url,
@@ -154,17 +157,34 @@ class TorClient:
             return open_controller(
                 self.control_port, self.password, backend=self.control_backend
             )
-        except TorConnectionError:
+        except TorSessionError:
             raise
         except Exception as e:
             raise TorConnectionError(f"Failed to connect to Tor controller: {e}") from e
+
+    @contextmanager
+    def _control(self):
+        """An authenticated controller whose failures are library exceptions."""
+        with self._get_controller() as controller:
+            try:
+                yield controller
+            except (TorSessionError, ValueError):
+                raise
+            except Exception as e:
+                raise ControllerError(f"Tor control command failed: {e}") from e
 
     def is_ready(self) -> bool:
         """
         Check if Tor is running and fully bootstrapped.
 
         Returns:
-            True if Tor is ready, False otherwise.
+            True if Tor is ready, False otherwise (not running, not reachable
+            or still bootstrapping).
+
+        Raises:
+            ControlAuthError: If Tor is running but rejects the credentials
+                (wrong password, unreadable cookie file). Waiting does not fix
+                that, so it is not reported as "not ready".
         """
         try:
             with self._get_controller() as controller:
@@ -172,6 +192,8 @@ class TorClient:
                 is_ready = "PROGRESS=100" in status
                 logger.debug(f"Tor bootstrap status: {status}")
                 return is_ready
+        except ControlAuthError:
+            raise
         except TorConnectionError:
             return False
         except Exception as e:
@@ -211,17 +233,13 @@ class TorClient:
 
         Raises:
             TorConnectionError: If unable to connect to Tor controller.
+            ControllerError: If Tor refuses the signal.
         """
         logger.info("Requesting new Tor identity...")
         self._await_newnym_slot()
-        try:
-            with self._get_controller() as controller:
-                controller.signal("NEWNYM")
-                logger.debug("NEWNYM signal sent successfully")
-        except TorConnectionError:
-            raise
-        except Exception as e:
-            raise TorConnectionError(f"Failed to rotate circuit: {e}") from e
+        with self._control() as controller:
+            controller.signal("NEWNYM")
+            logger.debug("NEWNYM signal sent successfully")
 
         self._renew_session()
 
@@ -330,7 +348,7 @@ class TorClient:
         Raises:
             TorConnectionError: If unable to connect to the Tor controller.
         """
-        with self._get_controller() as controller:
+        with self._control() as controller:
             return [
                 parse_circuit(controller, circuit)
                 for circuit in controller.get_circuits()
@@ -511,9 +529,10 @@ class TorClient:
         Raises:
             ValueError: If neither countries nor fingerprints are given.
             TorConnectionError: If unable to connect to the Tor controller.
+            ControlReplyError: If Tor rejects the constraint.
         """
         exit_nodes = format_exit_nodes(countries=countries, fingerprints=fingerprints)
-        with self._get_controller() as controller:
+        with self._control() as controller:
             controller.set_conf("ExitNodes", exit_nodes)
             controller.set_conf("StrictNodes", "1" if strict else "0")
         logger.info("Exit nodes constrained to: %s (strict=%s)", exit_nodes, strict)
@@ -525,7 +544,7 @@ class TorClient:
         Raises:
             TorConnectionError: If unable to connect to the Tor controller.
         """
-        with self._get_controller() as controller:
+        with self._control() as controller:
             controller.reset_conf("ExitNodes", "StrictNodes")
         logger.info("Exit node constraint cleared")
 
@@ -634,7 +653,13 @@ class TorClient:
                 rejected to preserve Tor routing.
 
         Returns:
-            The ``httpx.Response``.
+            The ``httpx.Response`` (with ``impersonate``, a ``curl_cffi``
+            response with the same core attributes).
+
+        Raises:
+            httpx.HTTPError: If the request fails (timeout, connection or TLS
+                error...), with or without ``impersonate``.
+            ValueError: If ``kwargs`` try to override the proxy.
         """
         reject_proxy_overrides(kwargs, "TorClient.request")
 
@@ -649,9 +674,10 @@ class TorClient:
         kwargs = adapt_request_kwargs(kwargs, self.impersonate)
         session = self._session or self._create_session()
         try:
-            response = session.request(
-                method, url, timeout=timeout or self.IP_CHECK_TIMEOUT, **kwargs
-            )
+            with httpx_errors(self.impersonate):
+                response = session.request(
+                    method, url, timeout=timeout or self.IP_CHECK_TIMEOUT, **kwargs
+                )
             if self._rate_limiter is not None:
                 self._rate_limiter.record(host, response.status_code)
             return response

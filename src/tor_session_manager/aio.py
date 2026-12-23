@@ -1,10 +1,14 @@
 """
 Async Tor client for concurrent scraping.
 
-``TorClientAsync`` mirrors the sync :class:`TorClient` on asyncio: requests go
-through an ``httpx.AsyncClient`` routed over Tor, and control operations
-(readiness, rotation, exit selection) use the asyncio control-port client, with
-no worker threads.
+``TorClientAsync`` covers the core of the sync :class:`TorClient` on asyncio:
+requests go through an ``httpx.AsyncClient`` routed over Tor, and control
+operations (readiness, rotation, exit selection) use the asyncio control-port
+client, with no worker threads.
+
+It is a subset, not a mirror. Circuit introspection, the circuit pool, header
+rotation, pacing and ``wait_for_new_ip`` exist only on the sync client, and it
+must be used as ``async with``: there is no per-call session outside it.
 """
 
 import asyncio
@@ -20,8 +24,9 @@ from .blocking import detect_block
 from .client import TorClient
 from .control import open_async_controller
 from .exceptions import (
-    AllIPCheckersFailedError,
     BlockedResponseError,
+    ControlAuthError,
+    IPFetchError,
     TorConnectionError,
     TorNotReadyError,
     TorSessionError,
@@ -33,6 +38,7 @@ from .transport import (
     Verify,
     aclose,
     adapt_request_kwargs,
+    httpx_errors,
     make_async_client,
     proxy_url,
     reject_proxy_overrides,
@@ -153,17 +159,24 @@ class TorClientAsync:
     async def _controller(self):
         try:
             return await open_async_controller(self.control_port, self.password)
-        except TorConnectionError:
+        except TorSessionError:
             raise
         except Exception as e:
             raise TorConnectionError(f"Failed to connect to Tor controller: {e}") from e
 
     async def is_ready(self) -> bool:
-        """True if Tor is reachable and fully bootstrapped."""
+        """
+        True if Tor is reachable and fully bootstrapped.
+
+        Raises:
+            ControlAuthError: If Tor is running but rejects the credentials.
+        """
         try:
             async with await self._controller() as controller:
                 status = await controller.get_info("status/bootstrap-phase")
                 return "PROGRESS=100" in status
+        except ControlAuthError:
+            raise
         except Exception as e:  # noqa: BLE001 - readiness is a yes/no answer
             logger.debug("Tor readiness check failed: %s", e)
             return False
@@ -228,7 +241,7 @@ class TorClientAsync:
             return None
         try:
             return await self.get_ip()
-        except AllIPCheckersFailedError as e:
+        except IPFetchError as e:
             raise TorSessionError(
                 "Could not establish a working circuit with the requested exit "
                 f"constraints (the country may have no usable exit nodes): {e}"
@@ -252,9 +265,10 @@ class TorClientAsync:
         reject_proxy_overrides(kwargs, "TorClientAsync.request")
         kwargs = adapt_request_kwargs(kwargs, self.impersonate)
         async with self._borrow_session() as session:
-            return await session.request(
-                method, url, timeout=timeout or self.IP_CHECK_TIMEOUT, **kwargs
-            )
+            with httpx_errors(self.impersonate):
+                return await session.request(
+                    method, url, timeout=timeout or self.IP_CHECK_TIMEOUT, **kwargs
+                )
 
     async def request_with_retry(
         self,

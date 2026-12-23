@@ -9,6 +9,8 @@ import threading
 import time
 from collections.abc import Mapping
 
+from ..exceptions import TorLaunchError
+
 logger = logging.getLogger(__name__)
 
 _BOOTSTRAPPED = "Bootstrapped 100%"
@@ -58,19 +60,23 @@ def launch_tor(
         The running ``subprocess.Popen``.
 
     Raises:
-        OSError: If Tor cannot start, exits early, or does not bootstrap in time.
+        TorLaunchError: If Tor cannot start, exits early, or does not bootstrap
+            in time. It is also an ``OSError``.
     """
     fd, torrc_path = tempfile.mkstemp(prefix="tor-session-", suffix=".torrc")
     try:
         with os.fdopen(fd, "w") as torrc:
             torrc.write(_torrc(config, take_ownership))
-        process = subprocess.Popen(
-            [tor_cmd, "-f", torrc_path],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.STDOUT,
-            text=True,
-            errors="replace",
-        )
+        try:
+            process = subprocess.Popen(
+                [tor_cmd, "-f", torrc_path],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                errors="replace",
+            )
+        except OSError as error:
+            raise TorLaunchError(f"Cannot start {tor_cmd!r}: {error}") from error
         lines: queue.Queue[str | None] = queue.Queue()
         threading.Thread(
             target=_pump, args=(process.stdout, lines), daemon=True
@@ -84,11 +90,13 @@ def launch_tor(
                 line = lines.get(timeout=max(remaining, 0))
             except queue.Empty:
                 process.kill()
-                raise OSError(f"Tor did not bootstrap within {timeout}s") from None
+                raise TorLaunchError(
+                    f"Tor did not bootstrap within {timeout}s"
+                ) from None
             if line is None:
                 process.wait()
                 detail = "; ".join(problems[-3:]) or "no error output"
-                raise OSError(
+                raise TorLaunchError(
                     f"Tor exited with code {process.returncode} before "
                     f"bootstrapping: {detail}"
                 )

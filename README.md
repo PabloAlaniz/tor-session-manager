@@ -154,7 +154,8 @@ TorClient(
 > 🎛️ **Controlador propio:** el puerto de control se maneja con un cliente propio, sin
 > dependencias (autenticación NULL, password, `SAFECOOKIE` y `COOKIE`; `GETINFO`, `SIGNAL`,
 > `SETCONF`/`RESETCONF`). `control_backend="stem"` mantiene la implementación anterior basada en
-> stem mientras el cliente nuevo se asienta. Para usarlo directo, incluso desde asyncio, está
+> stem, solo en el cliente sync; está deprecado (emite `DeprecationWarning`) y se va a quitar en
+> una versión futura. Para usar el controlador propio directo, incluso desde asyncio, está
 > `tor_session_manager.control` (`Controller`, `AsyncController`, `launch_tor`).
 
 **Métodos:**
@@ -363,6 +364,10 @@ el cliente sync. El control (rotate, selección de exit) usa el cliente de contr
 sin hilos. Cada URL que falla en `gather_requests` queda como `None` en su posición, sin cortar el
 lote.
 
+`TorClientAsync` cubre el núcleo del cliente sync, no toda su API: la introspección de circuitos,
+el pool, `rotate_headers`, `rate_limit` y `wait_for_new_ip()` existen solo en `TorClient`. Además
+hay que usarlo siempre con `async with`.
+
 ### Bridges y pluggable transports (bajo censura)
 
 Cuando el ISP o el país bloquean Tor *mismo*, los relays normales son inalcanzables. Con **bridges**
@@ -554,20 +559,28 @@ with client.rotated_session():
 
 | Excepción | Descripción |
 |-----------|-------------|
-| `TorSessionError` | Excepción base |
-| `TorConnectionError` | No se puede conectar al controlador de Tor |
-| `TorNotReadyError` | Tor no está completamente bootstrapped |
+| `TorSessionError` | Excepción base de todo lo que lanza la librería |
+| `TorConnectionError` | No hay una conexión usable con el puerto de control |
+| `TorNotReadyError` | Tor no está corriendo o no terminó de hacer bootstrap |
+| `TorLaunchError` | Un Tor lanzado por la librería no arrancó o no llegó a hacer bootstrap (también es `OSError`) |
 | `IPFetchError` | No se puede determinar la IP pública |
 | `AllIPCheckersFailedError` | Fallaron todos los servicios de checkeo de IP (subclase de `IPFetchError`) |
 | `BlockedResponseError` | La respuesta siguió bloqueada tras agotar las rotaciones de exit |
 | `BridgeConfigError` | Bridge line inválida o binario de pluggable transport faltante |
+| `ControllerError` | Base de los errores del puerto de control |
+| `ControlSocketError` | Conexión caída, timeout, o el puerto no habla el protocolo de control (también es `TorConnectionError`) |
+| `ControlAuthError` | Tor rechazó la autenticación, o no hay un método de autenticación usable (también es `TorConnectionError`) |
+| `ControlReplyError` | Tor entendió el comando y lo rechazó; el código queda en `.code` |
 
-Los errores de red de los requests son las excepciones de `httpx` (`httpx.TransportError`,
-`httpx.HTTPStatusError`, etc.).
-| `ControllerError` | Base de los errores del puerto de control (subclase de `TorConnectionError`) |
-| `ControlSocketError` | Conexión caída, timeout, o el puerto no habla el protocolo de control |
-| `ControlAuthError` | Tor rechazó la autenticación, o no hay un método de autenticación usable |
-| `ControlReplyError` | Tor respondió un comando con error; el código queda en `.code` |
+`except TorConnectionError` cubre los problemas para llegar al puerto de control o autenticarse.
+Un comando rechazado (`ControlReplyError`: una opción desconocida, un valor inválido) no es un
+problema de conexión, así que no entra ahí; para cualquier error del puerto de control usá
+`except ControllerError`.
+
+Los errores de red de los requests son las excepciones de `httpx` (`httpx.TimeoutException`,
+`httpx.ConnectError`, etc., todas bajo `httpx.HTTPError`), también con `impersonate`: las de
+`curl_cffi` se convierten a su equivalente de `httpx` y la original queda en `__cause__`. Los
+argumentos inválidos lanzan `ValueError`.
 
 ## ⚙️ Cómo Funciona
 
@@ -652,7 +665,10 @@ else:
 
 ## 🔍 Troubleshooting
 
-### "TorConnectionError: Failed to connect to Tor controller"
+### "ControlSocketError: Cannot connect to Tor's control port" / "TorNotReadyError: Tor is not ready"
+
+`rotate()` y el resto de las operaciones de control lanzan `ControlSocketError` (que es un
+`TorConnectionError`) si no pueden conectarse; `with TorClient()` lanza `TorNotReadyError`.
 
 **Causas comunes:**
 - Tor no está corriendo → `brew services start tor` (macOS) o `sudo systemctl start tor` (Linux)
@@ -668,7 +684,14 @@ ps aux | grep tor
 sudo systemctl status tor
 ```
 
-### "TorNotReadyError: Tor is not fully bootstrapped"
+### "ControlAuthError: Tor rejected authentication" / "Cannot read Tor's auth cookie"
+
+Tor está corriendo pero no acepta las credenciales: el password no coincide con el
+`HashedControlPassword` del `torrc`, o tu usuario no puede leer el archivo de cookie (en Debian y
+Ubuntu hay que pertenecer al grupo `debian-tor`). Esperar no lo arregla, por eso se informa como
+error de autenticación y no como "Tor no está listo".
+
+### Tor recién iniciado
 
 Tor puede tardar unos segundos en conectarse a la red. Esperá ~10-15 segundos después de iniciar Tor antes de usar la librería.
 
@@ -736,6 +759,10 @@ La 2.0 cambia el stack HTTP de `requests` + `aiohttp` a `httpx`, y requiere Pyth
 | `pip install tor-session-manager[async]` | El async viene incluido; el extra `[async]` sigue existiendo pero vacío |
 | `stem` se instalaba siempre | El backend por defecto es el propio; `stem` solo con el extra `[stem]` |
 | Errores `requests.*` / `aiohttp.*` | Errores `httpx.*` (`httpx.TransportError`, `httpx.HTTPStatusError`...) |
+| Un password incorrecto hacía que `is_ready()` devolviera `False` | `is_ready()` y `with TorClient()` lanzan `ControlAuthError` |
+| Un comando rechazado por Tor salía como `TorConnectionError` o como excepción de `stem` | Sale como `ControlReplyError`, que no es `TorConnectionError` (ver [Excepciones](#excepciones)) |
+| `launch_bridged_tor()` lanzaba `OSError` | Lanza `TorLaunchError`, que también es `OSError` |
+| `control_backend="stem"` | Sigue funcionando con el extra `[stem]`, pero está deprecado |
 | `CircuitPool.pinned_proxies` para `requests` | Sigue igual; además `pinned_proxy_url` y `PooledCircuit.proxy_url` para `httpx` |
 | Python 3.10 | Python 3.11+ |
 
