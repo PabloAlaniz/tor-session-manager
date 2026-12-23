@@ -28,20 +28,52 @@ jobs:
       - run: uv run mypy
 
   test:
-    name: test (python ${{ matrix.python }})
-    runs-on: ubuntu-latest
+    name: test (python ${{ matrix.python }}${{ matrix.os != 'ubuntu-latest' && format(', {0}', matrix.os) || '' }})
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         python: ["3.11", "3.12", "3.13", "3.14", "3.15"]
+        include:
+          - { os: macos-latest, python: "3.13" }
+          - { os: windows-latest, python: "3.13" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with: { enable-cache: true, python-version: "${{ matrix.python }}" }
       - run: uv sync --locked --all-extras
-      - run: uv run pytest --cov=tor_session_manager --cov-report=term-missing --cov-fail-under=90
+      # Coverage (with branches) and its minimum are configured in pyproject.toml.
+      - run: uv run pytest --cov
+
+  # What a plain `pip install tor-session-manager` gets: no optional extras.
+  test-minimal:
+    name: test (no extras)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { enable-cache: true }
+      - run: uv sync --locked
+      - run: uv run pytest
+
+  # The oldest versions the package declares it supports, on the oldest Python.
+  test-lowest:
+    name: test (lowest dependencies)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with: { enable-cache: true, python-version: "3.11" }
+      - run: uv venv
+      - run: uv pip install --resolution lowest-direct -e ".[impersonate,stem]" --group dev
+      - run: uv run --no-sync pytest
 
   # The control-port client against a real tor binary (DisableNetwork: no
   # Internet needed, so it is deterministic). The live-network tier runs in
@@ -66,7 +98,7 @@ jobs:
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [lint, test, tor]
+    needs: [lint, test, test-minimal, test-lowest, tor]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
