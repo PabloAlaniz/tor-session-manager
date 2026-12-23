@@ -47,6 +47,7 @@ export default defineConfig({
           { text: 'Cliente async', link: '/guias/async' },
           { text: 'Bridges', link: '/guias/bridges' },
           { text: 'Headers, pacing y TLS', link: '/guias/fingerprint' },
+          { text: 'Puerto de control directo', link: '/guias/control-directo' },
         ],
       },
       {
@@ -59,6 +60,7 @@ export default defineConfig({
       {
         text: 'Referencia',
         items: [
+          { text: 'Qué garantiza y qué no', link: '/modelo-de-amenazas' },
           { text: 'Política de enrutamiento', link: '/enrutamiento' },
           { text: 'Excepciones', link: '/excepciones' },
           { text: 'Troubleshooting', link: '/troubleshooting' },

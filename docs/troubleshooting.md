@@ -67,7 +67,13 @@ sudo systemctl restart tor
 
 ## La rotación no cambia la IP
 
-Esto puede pasar ocasionalmente. Tor tiene un pool finito de nodos de salida y puede asignarte el mismo. Intentá rotar nuevamente o esperá unos segundos.
+Tor tiene un conjunto finito de nodos de salida y puede asignarte el mismo dos veces seguidas. Si
+necesitás que cambie, usá `wait_for_new_ip()`, que rota hasta ver una IP distinta.
+
+Si la IP no cambia nunca, revisá que los requests salgan por el cliente de la librería
+(`client.request()`, `client.get_ip()`). Un cliente HTTP propio configurado con `client.proxy_url`
+mantiene sus conexiones abiertas en el circuito anterior: cerralo y creá uno nuevo después de cada
+`rotate()`.
 
 ## Logging para debugging
 
