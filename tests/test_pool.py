@@ -40,8 +40,21 @@ def test_build_creates_distinct_lanes(fake_sessions):
     assert names == ["tsm1", "tsm2", "tsm3"]  # unique, monotonic
     # Each lane's proxy carries its own SOCKS credential.
     for c in pool.circuits:
-        assert c.proxy_url == f"socks5h://{c.name}:{c.name}@127.0.0.1:9050"
+        assert c.proxy_url.startswith(f"socks5h://{c.name}-")
+        assert c.proxy_url.endswith("@127.0.0.1:9050")
         assert c.session.proxies["https"] == c.proxy_url
+    assert len({c.proxy_url for c in pool.circuits}) == 3
+
+
+def test_lane_credentials_are_not_shared_between_pools(fake_sessions):
+    def credentials(pool):
+        return [c.proxy_url.split("://")[1].split("@")[0] for c in pool.circuits]
+
+    first, second = credentials(_pool().build()), credentials(_pool().build())
+    assert not set(first) & set(second)
+    for credential in first + second:
+        username, password = credential.split(":")
+        assert len(password) == 32 and password not in username
 
 
 def test_benchmark_populates_health_and_exit_ip(fake_sessions, monkeypatch):
@@ -51,7 +64,7 @@ def test_benchmark_populates_health_and_exit_ip(fake_sessions, monkeypatch):
     ips = {"tsm1": "1.1.1.1", "tsm2": "2.2.2.2"}
 
     def fake_latency(session, url, timeout, samples=3):
-        name = session.proxies["https"].split("://")[1].split(":")[0]
+        name = session.proxies["https"].split("://")[1].split("-")[0]
         return latencies[name]
 
     monkeypatch.setattr(pool_mod, "measure_latency", fake_latency)
@@ -59,7 +72,7 @@ def test_benchmark_populates_health_and_exit_ip(fake_sessions, monkeypatch):
     monkeypatch.setattr(
         pool_mod,
         "fetch_ip_with_fallback",
-        lambda s, t: ips[s.proxies["https"].split("://")[1].split(":")[0]],
+        lambda s, t: ips[s.proxies["https"].split("://")[1].split("-")[0]],
     )
 
     pool.benchmark(samples=2)
@@ -113,7 +126,7 @@ def test_pin_fastest_exposes_proxies(fake_sessions):
     pinned = pool.pin_fastest()
     assert pinned.name == "tsm2"
     assert pool.pinned_proxies == pinned.proxies
-    assert "tsm2:tsm2@" in pool.pinned_proxies["https"]
+    assert "://tsm2-" in pool.pinned_proxies["https"]
     assert pool.pinned_proxy_url == pinned.proxy_url
 
 

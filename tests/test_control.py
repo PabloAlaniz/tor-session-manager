@@ -178,15 +178,15 @@ def test_safecookie_refuses_a_server_that_does_not_know_the_cookie(fake_tor):
     assert not any(c.startswith("AUTHENTICATE") for c in tor.commands)
 
 
-def test_plain_cookie_auth(fake_tor):
+def test_plain_cookie_auth_is_refused_without_sending_the_cookie(fake_tor):
     tor = fake_tor(methods=["COOKIE"])
-    with _connect(tor) as controller:
-        controller.signal("NEWNYM")
-    assert tor.commands[1] == "AUTHENTICATE " + tor.cookie.hex()
+    with pytest.raises(ControlAuthError, match="without SAFECOOKIE"):
+        _connect(tor)
+    assert tor.commands == ["PROTOCOLINFO 1"]
 
 
 def test_unreadable_cookie_is_an_auth_error(fake_tor):
-    tor = fake_tor(methods=["COOKIE"])
+    tor = fake_tor(methods=["SAFECOOKIE"])
     tor.cookie_file.write_bytes(b"short")
     with pytest.raises(ControlAuthError, match="32 bytes"):
         _connect(tor)
@@ -378,15 +378,14 @@ def test_async_connect_failure():
 
 
 def test_tor_client_uses_native_controller(fake_tor, monkeypatch):
-    tor = fake_tor(methods=["COOKIE"])
+    tor = fake_tor(methods=["SAFECOOKIE"])
     client = TorClient(control_port=tor.port, rotate_delay=0)
     assert client.is_ready() is True
     client.rotate()
     client.set_exit_nodes(countries=["US"], strict=False)
     client.reset_exit_nodes()
     assert "SIGNAL NEWNYM" in tor.commands
-    assert 'SETCONF ExitNodes="{us}"' in tor.commands
-    assert 'SETCONF StrictNodes="0"' in tor.commands
+    assert 'SETCONF ExitNodes="{us}" StrictNodes="0"' in tor.commands
 
 
 def test_tor_client_reports_auth_failure_as_such(fake_tor):

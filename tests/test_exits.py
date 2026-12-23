@@ -6,10 +6,11 @@ from tor_session_manager.exits import format_exit_nodes, normalize_country
 
 
 class _FakeController:
-    """Fake stem controller that records set_conf/reset_conf/signal calls."""
+    """Fake stem controller that records set_options/reset_conf/signal calls."""
 
     def __init__(self):
         self.conf = {}
+        self.calls = 0
         self.reset = []
         self.signals = []
 
@@ -22,8 +23,9 @@ class _FakeController:
     def authenticate(self, password=None):
         return None
 
-    def set_conf(self, param, value):
-        self.conf[param] = value
+    def set_options(self, options):
+        self.calls += 1
+        self.conf.update(options)
 
     def reset_conf(self, *params):
         self.reset.extend(params)
@@ -58,14 +60,23 @@ def test_format_exit_nodes_country():
 
 
 def test_format_exit_nodes_fingerprint_gets_dollar():
-    assert format_exit_nodes(fingerprints=["ABC"]) == "$ABC"
-    assert format_exit_nodes(fingerprints=["$ABC"]) == "$ABC"
+    assert (
+        format_exit_nodes(fingerprints=["aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"])
+        == "$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    )
+    assert (
+        format_exit_nodes(fingerprints=["$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"])
+        == "$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+    )
 
 
 def test_format_exit_nodes_combined():
     assert (
-        format_exit_nodes(countries=["us", "DE"], fingerprints=["ABC"])
-        == "{us},{de},$ABC"
+        format_exit_nodes(
+            countries=["us", "DE"],
+            fingerprints=["AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"],
+        )
+        == "{us},{de},$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
     )
 
 
@@ -83,6 +94,7 @@ def test_set_exit_country_sets_conf(monkeypatch):
     client.set_exit_country("us")
     assert controller.conf["ExitNodes"] == "{us}"
     assert controller.conf["StrictNodes"] == "1"
+    assert controller.calls == 1  # both options in a single command
 
 
 def test_set_exit_nodes_non_strict(monkeypatch):
@@ -148,3 +160,12 @@ def test_pinned_exit_resets_on_exception(monkeypatch):
             raise RuntimeError("boom")
 
     assert controller.reset == ["ExitNodes", "StrictNodes"]
+
+
+@pytest.mark.parametrize(
+    "fingerprint",
+    ["", "ABC", "A" * 39, "G" * 40, "A" * 40 + ",{ru}", "$" + "A" * 40 + " x"],
+)
+def test_format_exit_nodes_rejects_anything_but_a_fingerprint(fingerprint):
+    with pytest.raises(ValueError, match="fingerprint"):
+        format_exit_nodes(fingerprints=[fingerprint])

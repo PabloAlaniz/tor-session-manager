@@ -533,8 +533,10 @@ class TorClient:
         """
         exit_nodes = format_exit_nodes(countries=countries, fingerprints=fingerprints)
         with self._control() as controller:
-            controller.set_conf("ExitNodes", exit_nodes)
-            controller.set_conf("StrictNodes", "1" if strict else "0")
+            # One command: ExitNodes never applies without its StrictNodes.
+            controller.set_options(
+                {"ExitNodes": exit_nodes, "StrictNodes": "1" if strict else "0"}
+            )
         logger.info("Exit nodes constrained to: %s (strict=%s)", exit_nodes, strict)
 
     def reset_exit_nodes(self) -> None:

@@ -34,6 +34,31 @@ SOCKS_HOST = "127.0.0.1"
 # Request keywords that would re-route a request away from Tor.
 FORBIDDEN_REQUEST_KWARGS = frozenset({"proxies", "proxy", "mounts", "transport"})
 
+# Per-request options accepted with ``impersonate``. curl_cffi takes many more,
+# some of which change the route, the proxy credentials or TLS verification
+# (``proxy_auth``, ``interface``, ``verify``, ``curl_options``...), so only
+# these go through.
+IMPERSONATE_REQUEST_KWARGS = frozenset(
+    {
+        "params",
+        "headers",
+        "cookies",
+        "json",
+        "data",
+        "files",
+        "multipart",
+        "auth",
+        "allow_redirects",
+        "max_redirects",
+        "referer",
+        "accept_encoding",
+        "default_headers",
+        "default_encoding",
+        "stream",
+        "discard_cookies",
+    }
+)
+
 
 def proxy_url(
     socks_port: int, username: str | None = None, password: str | None = None
@@ -120,7 +145,12 @@ def make_async_client(
 
 
 def adapt_request_kwargs(kwargs: dict, impersonate: str | None) -> dict:
-    """Accept the httpx spelling of the common options on a curl_cffi session."""
+    """Accept the httpx spelling of the common options on a curl_cffi session.
+
+    Raises:
+        ValueError: With ``impersonate``, for an option outside
+            :data:`IMPERSONATE_REQUEST_KWARGS`.
+    """
     if not impersonate:
         return kwargs
     kwargs = dict(kwargs)
@@ -128,6 +158,12 @@ def adapt_request_kwargs(kwargs: dict, impersonate: str | None) -> dict:
         kwargs["allow_redirects"] = kwargs.pop("follow_redirects")
     if "content" in kwargs:
         kwargs["data"] = kwargs.pop("content")
+    unsupported = set(kwargs) - IMPERSONATE_REQUEST_KWARGS
+    if unsupported:
+        raise ValueError(
+            "Request options not allowed with impersonate: "
+            + ", ".join(sorted(unsupported))
+        )
     return kwargs
 
 
