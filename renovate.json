@@ -2,5 +2,25 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": [
     "github>PabloAlaniz/renovate-config"
+  ],
+  "packageRules": [
+    {
+      "description": "Actions run in the pipeline that builds and publishes the package: their updates get their own pull request and wait for review.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "github actions",
+      "groupSlug": "github-actions",
+      "automerge": false
+    },
+    {
+      "description": "The build backend produces the published wheel: same treatment.",
+      "matchPackageNames": [
+        "hatchling"
+      ],
+      "groupName": "build backend",
+      "groupSlug": "build-backend",
+      "automerge": false
+    }
   ]
 }
