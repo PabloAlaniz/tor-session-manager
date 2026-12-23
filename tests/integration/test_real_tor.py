@@ -63,8 +63,13 @@ class OfflineTor:
         self.password = password
         tmp_path.mkdir(parents=True, exist_ok=True)
         self.log = tmp_path / "tor.log"
+        # An empty torrc of its own: the system one must not change the setup.
+        torrc = tmp_path / "torrc"
+        torrc.write_text("")
         args = [
             TOR,
+            "-f", str(torrc),
+            "--defaults-torrc", str(torrc),
             "--DataDirectory", str(tmp_path / "data"),
             "--ControlPort", str(self.control_port),
             "--SocksPort", str(self.socks_port),

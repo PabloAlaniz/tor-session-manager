@@ -590,13 +590,19 @@ Tu código  →  TorClient  →  Tor Proxy (SOCKS5)  →  Internet
 ### Flujo de Rotación
 
 1. Se envía señal `NEWNYM` al puerto de control de Tor
-2. Tor construye un nuevo circuito con diferentes nodos relay
-3. Se espera `rotate_delay` segundos (por defecto 2s) para que el circuito se establezca
-4. Las próximas requests usarán el nuevo circuito → nueva IP de salida
+2. Tor usa circuitos nuevos, con otros nodos relay, para las conexiones nuevas
+3. El cliente descarta su sesión HTTP y abre una nueva: las conexiones que seguían abiertas
+   quedarían en el circuito anterior, y las cookies vincularían la identidad nueva con la vieja
+4. Se espera `rotate_delay` segundos (por defecto 2s) para que el circuito se establezca
+5. Las próximas requests usarán el nuevo circuito → nueva IP de salida
+
+Si usás tu propio cliente HTTP con `client.proxy_url`, cerralo y creá uno nuevo después de rotar:
+`NEWNYM` no afecta a las conexiones que ya están abiertas.
 
 ### Limitaciones
 
-- **Rate limits de Tor**: No podés rotar circuitos instantáneamente. Tor tiene límites (~10 rotaciones/min)
+- **Rate limits de Tor**: Tor atiende como mucho un `NEWNYM` cada 10 segundos. Si llamás a `rotate()`
+  antes, espera lo que falte para que la rotación tenga efecto
 - **Velocidad**: Tor es más lento que una conexión directa (3+ saltos en la red)
 - **Misma IP posible**: Ocasionalmente podés obtener la misma IP después de rotar (aunque es poco probable)
 
