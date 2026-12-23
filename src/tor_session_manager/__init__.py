@@ -20,6 +20,7 @@ from .exceptions import (
     ControlSocketError,
     IPFetchError,
     TorConnectionError,
+    TorLaunchError,
     TorNotReadyError,
     TorSessionError,
 )
@@ -54,6 +55,7 @@ __all__ = [
     "TorSessionError",
     "TorConnectionError",
     "TorNotReadyError",
+    "TorLaunchError",
     "IPFetchError",
     "AllIPCheckersFailedError",
     "BlockedResponseError",

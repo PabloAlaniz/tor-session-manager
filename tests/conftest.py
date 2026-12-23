@@ -37,6 +37,7 @@ class FakeTor:
         self.events_before_reply: list[str] = []
         self.tamper_server_hash = False
         self.raw_reply: bytes | None = None
+        self.conf_error: str | None = None
         self._server = socket.socket()
         self._server.bind(("127.0.0.1", 0))
         self._server.listen(8)
@@ -112,6 +113,8 @@ class FakeTor:
                 return f'552 Unrecognized signal code "{arg}"\r\n'
             return "250 OK\r\n"
         if verb in {"SETCONF", "RESETCONF"}:
+            if self.conf_error:
+                return f"552 {self.conf_error}\r\n"
             return "250 OK\r\n"
         return f'510 Unrecognized command "{verb}"\r\n'
 

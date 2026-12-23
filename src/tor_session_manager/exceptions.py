@@ -1,5 +1,24 @@
 """
 Custom exceptions for Tor Session Manager.
+
+Everything the library raises on its own derives from :class:`TorSessionError`::
+
+    TorSessionError
+    ├── TorConnectionError          no usable connection to the control port
+    ├── ControllerError             anything from the control port
+    │   ├── ControlSocketError      (also a TorConnectionError)
+    │   ├── ControlAuthError        (also a TorConnectionError)
+    │   └── ControlReplyError       Tor refused a command
+    ├── TorNotReadyError
+    ├── TorLaunchError              (also an OSError)
+    ├── IPFetchError
+    │   └── AllIPCheckersFailedError
+    ├── BlockedResponseError
+    └── BridgeConfigError
+
+HTTP failures of a request (timeouts, refused connections, TLS errors) are not
+wrapped: they are ``httpx`` exceptions, all under ``httpx.HTTPError``. Invalid
+arguments raise ``ValueError``.
 """
 
 
@@ -48,27 +67,37 @@ class BridgeConfigError(TorSessionError):
     pass
 
 
-class ControllerError(TorConnectionError):
+class TorLaunchError(TorSessionError, OSError):
+    """A managed Tor process could not start, exited early, or did not bootstrap."""
+
+    pass
+
+
+class ControllerError(TorSessionError):
     """Base class for errors talking to Tor's control port."""
 
     pass
 
 
-class ControlSocketError(ControllerError):
+class ControlSocketError(ControllerError, TorConnectionError):
     """The control connection failed, timed out, closed, or is not a Tor controller."""
 
     pass
 
 
-class ControlAuthError(ControllerError):
+class ControlAuthError(ControllerError, TorConnectionError):
     """Tor rejected authentication, or no usable authentication method exists."""
 
     pass
 
 
 class ControlReplyError(ControllerError):
-    """Tor answered a control command with an error status."""
+    """Tor answered a control command with an error status.
 
-    def __init__(self, message, code=None):
+    The connection itself works: Tor understood the command and refused it (an
+    unknown option, an invalid value...). ``code`` is the reply's status code.
+    """
+
+    def __init__(self, message: str, code: str | None = None):
         super().__init__(message)
         self.code = code

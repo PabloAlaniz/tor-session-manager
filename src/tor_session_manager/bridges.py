@@ -211,7 +211,8 @@ def launch_bridged_tor(
     Raises:
         BridgeConfigError: If the bridge config is invalid or a PT binary is
             missing.
-        OSError: If Tor fails to start or does not bootstrap within ``timeout``.
+        TorLaunchError: If Tor fails to start or does not bootstrap within
+            ``timeout``.
     """
     config: dict[str, str | list[str]] = {
         "SocksPort": str(socks_port),

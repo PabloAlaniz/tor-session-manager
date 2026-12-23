@@ -389,12 +389,16 @@ def test_tor_client_uses_native_controller(fake_tor, monkeypatch):
     assert 'SETCONF StrictNodes="0"' in tor.commands
 
 
-def test_tor_client_wraps_auth_failure_as_connection_error(fake_tor):
+def test_tor_client_reports_auth_failure_as_such(fake_tor):
     tor = fake_tor(methods=["HASHEDPASSWORD"], password="right")
     client = TorClient(control_port=tor.port, password="wrong")
     with pytest.raises(TorConnectionError):
         client.rotate()
-    assert client.is_ready() is False
+    # Not "Tor is not ready": waiting would not fix a wrong password.
+    with pytest.raises(ControlAuthError, match="rejected authentication"):
+        client.is_ready()
+    with pytest.raises(ControlAuthError):
+        client.__enter__()
 
 
 def test_tor_client_lists_circuits_with_exit_country(fake_tor):
