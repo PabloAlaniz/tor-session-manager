@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.0.0](https://github.com/PabloAlaniz/tor-session-manager/compare/v1.11.0...v2.0.0) (2026-12-23)
+
+
+### ⚠ BREAKING CHANGES
+
+* errores coherentes para el puerto de control, el lanzamiento de Tor y los requests ([#20](https://github.com/PabloAlaniz/tor-session-manager/issues/20))
+* httpx, controlador propio del puerto de control y Python 3.11+ ([#17](https://github.com/PabloAlaniz/tor-session-manager/issues/17))
+
+### Features
+
+* errores coherentes para el puerto de control, el lanzamiento de Tor y los requests ([#20](https://github.com/PabloAlaniz/tor-session-manager/issues/20)) ([8042f66](https://github.com/PabloAlaniz/tor-session-manager/commit/8042f66feb0dc062a173a18c6899c4e304902b0e))
+* httpx, controlador propio del puerto de control y Python 3.11+ ([#17](https://github.com/PabloAlaniz/tor-session-manager/issues/17)) ([39012ff](https://github.com/PabloAlaniz/tor-session-manager/commit/39012ff8681ce6d2b5adda87f4adf91d93d7a515))
+
+
+### Bug Fixes
+
+* endurecer la autenticación del puerto de control, el aislamiento del pool y la validación de entradas ([#21](https://github.com/PabloAlaniz/tor-session-manager/issues/21)) ([ecdc649](https://github.com/PabloAlaniz/tor-session-manager/commit/ecdc6498757181b6358942c1903f08005bd76217))
+* rotar descarta las conexiones abiertas y las cookies ([#19](https://github.com/PabloAlaniz/tor-session-manager/issues/19)) ([9515533](https://github.com/PabloAlaniz/tor-session-manager/commit/9515533c9f5fb04029abb0b44fbec56da2c31482))
+
 ## [1.11.0](https://github.com/PabloAlaniz/tor-session-manager/compare/v1.10.0...v1.11.0) (2026-12-17)
 
 
