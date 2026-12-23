@@ -4,6 +4,9 @@ name: Release
 # that pull request is merged, tags the release and publishes to PyPI with
 # trusted publishing (OIDC): no stored tokens.
 #
+# The release pull request is opened with the workflow token, so its checks wait
+# for a maintainer to approve the runs ("Approve and run" on the pull request).
+#
 # The file keeps the name `publish.yml` because PyPI's trusted publisher is
 # registered against it.
 
@@ -27,33 +30,12 @@ jobs:
     outputs:
       release_created: ${{ steps.release.outputs.release_created }}
       tag_name: ${{ steps.release.outputs.tag_name }}
-      pr: ${{ steps.release.outputs.pr }}
     steps:
       - uses: googleapis/release-please-action@551209b7dd10cb61b2fbcdce28aa097d1e689759 # v5.0.3
         id: release
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
-
-  # The release pull request is opened with the workflow token, so
-  # `pull_request` workflows do not run on it by themselves. Run the required
-  # checks on its branch.
-  check-release-pr:
-    needs: release-please
-    if: needs.release-please.outputs.pr != ''
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      actions: write
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          BRANCH: ${{ fromJSON(needs.release-please.outputs.pr).headBranchName }}
-          TITLE: ${{ fromJSON(needs.release-please.outputs.pr).title }}
-        run: |
-          gh workflow run ci.yml --ref "$BRANCH"
-          gh workflow run pr-title.yml --ref "$BRANCH" -f title="$TITLE"
 
   build:
     needs: release-please
