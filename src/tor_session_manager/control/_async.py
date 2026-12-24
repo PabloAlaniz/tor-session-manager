@@ -41,6 +41,7 @@ class AsyncController:
         port: int = 9051,
         timeout: float | None = DEFAULT_TIMEOUT,
     ) -> Self:
+        """Connect to a control port; ``timeout`` bounds connect and every reply."""
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(address, port, limit=proto.MAX_LINE),
@@ -101,15 +102,19 @@ class AsyncController:
     # -- operations ----------------------------------------------------------
 
     async def authenticate(self, password: str | None = None) -> None:
+        """Authenticate with ``password``, or with Tor's cookie file when it is None."""
         await self._run(proto.authenticate(password))
 
     async def get_info(self, key: str) -> str:
+        """Return the value of one ``GETINFO`` key."""
         return await self._run(proto.get_info(key))
 
     async def signal(self, name: str) -> None:
+        """Send a signal such as ``"NEWNYM"``."""
         await self._run(proto.signal(name))
 
     async def set_conf(self, key: str, value: str | Iterable[str]) -> None:
+        """Set one configuration option; a list repeats it."""
         await self._run(proto.set_conf(key, value))
 
     async def set_options(self, options: Mapping[str, str | Iterable[str]]) -> None:
@@ -117,20 +122,25 @@ class AsyncController:
         await self._run(proto.set_options(options))
 
     async def reset_conf(self, *keys: str) -> None:
+        """Restore the given options to their defaults."""
         await self._run(proto.reset_conf(*keys))
 
     async def get_circuits(self) -> list[proto.CircuitStatus]:
+        """List the circuits Tor currently knows about."""
         return await self._run(proto.get_circuits())
 
     async def get_network_status(self, fingerprint: str) -> proto.RelayStatus:
+        """Look up a relay's consensus entry by fingerprint."""
         return await self._run(proto.get_network_status(fingerprint))
 
     # -- lifecycle -----------------------------------------------------------
 
     def is_alive(self) -> bool:
+        """False once the connection has been closed or has failed."""
         return not self._closed
 
     async def close(self) -> None:
+        """Close the connection; safe to call more than once."""
         if self._closed:
             return
         self._closed = True

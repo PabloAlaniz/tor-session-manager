@@ -1,14 +1,14 @@
 """
 Circuit introspection helpers.
 
-Turns the raw circuit objects returned by ``stem`` into small, friendly
-dataclasses that expose which relays make up a circuit and where its exit
-node is located. This is the visibility foundation that later sprints
-(exit selection, quality measurement, best-circuit pooling) build on.
+Turns the raw circuit entries reported by the control port into small,
+friendly dataclasses that expose which relays make up a circuit and where its
+exit node is located.
 """
 
 import logging
 from dataclasses import asdict, dataclass, field
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +31,7 @@ class CircuitInfo:
     status: str
     purpose: str | None
     path: list[RelayInfo] = field(default_factory=list)
-    build_flags: tuple | None = None
+    build_flags: tuple[str, ...] | None = None
     created: str | None = None
 
     @property
@@ -45,14 +45,16 @@ class CircuitInfo:
         exit_relay = self.exit_relay
         return exit_relay.country if exit_relay else None
 
-    def as_dict(self) -> dict:
+    def as_dict(self) -> dict[str, Any]:
         """A JSON-serializable dict of this circuit (recurses into ``path``)."""
         data = asdict(self)
         data["exit_country"] = self.exit_country
         return data
 
 
-def _resolve_relay(controller, fingerprint: str, nickname: str | None) -> RelayInfo:
+def _resolve_relay(
+    controller: Any, fingerprint: str, nickname: str | None
+) -> RelayInfo:
     """
     Build a RelayInfo, best-effort resolving the relay's address and country.
 
@@ -84,16 +86,16 @@ def _resolve_relay(controller, fingerprint: str, nickname: str | None) -> RelayI
     )
 
 
-def parse_circuit(controller, circuit) -> CircuitInfo:
+def parse_circuit(controller: Any, circuit: Any) -> CircuitInfo:
     """
-    Convert a stem circuit object into a :class:`CircuitInfo`.
+    Convert a circuit entry from the control port into a :class:`CircuitInfo`.
 
     Only the exit relay's address/country are resolved (the expensive
     lookups), since that is what callers care about; intermediate hops keep
     just their fingerprint/nickname from the circuit path.
 
     Args:
-        controller: An authenticated stem ``Controller``.
+        controller: An authenticated controller.
         circuit: A circuit object from ``controller.get_circuits()`` with
             ``.id``, ``.status``, ``.purpose``, ``.path``, ``.build_flags``
             and ``.created`` attributes.
@@ -114,7 +116,7 @@ def parse_circuit(controller, circuit) -> CircuitInfo:
 
     created = getattr(circuit, "created", None)
     if created is not None and not isinstance(created, str):
-        created = created.isoformat()  # stem hands back a datetime
+        created = created.isoformat()  # some backends hand back a datetime
 
     return CircuitInfo(
         id=circuit.id,

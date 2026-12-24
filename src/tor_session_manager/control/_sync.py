@@ -83,15 +83,19 @@ class Controller:
     # -- operations ----------------------------------------------------------
 
     def authenticate(self, password: str | None = None) -> None:
+        """Authenticate with ``password``, or with Tor's cookie file when it is None."""
         self._run(proto.authenticate(password))
 
     def get_info(self, key: str) -> str:
+        """Return the value of one ``GETINFO`` key."""
         return self._run(proto.get_info(key))
 
     def signal(self, name: str) -> None:
+        """Send a signal such as ``"NEWNYM"``."""
         self._run(proto.signal(name))
 
     def set_conf(self, key: str, value: str | Iterable[str]) -> None:
+        """Set one configuration option; a list repeats it."""
         self._run(proto.set_conf(key, value))
 
     def set_options(self, options: Mapping[str, str | Iterable[str]]) -> None:
@@ -99,20 +103,25 @@ class Controller:
         self._run(proto.set_options(options))
 
     def reset_conf(self, *keys: str) -> None:
+        """Restore the given options to their defaults."""
         self._run(proto.reset_conf(*keys))
 
     def get_circuits(self) -> list[proto.CircuitStatus]:
+        """List the circuits Tor currently knows about."""
         return self._run(proto.get_circuits())
 
     def get_network_status(self, fingerprint: str) -> proto.RelayStatus:
+        """Look up a relay's consensus entry by fingerprint."""
         return self._run(proto.get_network_status(fingerprint))
 
     # -- lifecycle -----------------------------------------------------------
 
     def is_alive(self) -> bool:
+        """False once the connection has been closed or has failed."""
         return not self._closed
 
     def close(self) -> None:
+        """Close the connection; safe to call more than once."""
         if self._closed:
             return
         self._closed = True

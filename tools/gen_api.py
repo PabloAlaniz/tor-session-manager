@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "docs" / "api"
+PACKAGE = "tor_session_manager"
 # Keep in step with API_MODULES in docs/.vitepress/config.mts.
 MODULES = [
     "tor_session_manager",
@@ -137,6 +138,13 @@ def render_module(module_name: str) -> tuple[str, list[str]]:
     functions, classes, others, missing = [], [], [], []
     for name in public_names(module):
         thing = getattr(module, name)
+        home = getattr(thing, "__module__", None) or ""
+        if inspect.isclass(thing) and not home.startswith(PACKAGE):
+            # A name kept for another library's class: show where it points.
+            others.append(
+                f"## {name}\n\n" + code(f"{name} = {home}.{thing.__qualname__}")
+            )
+            continue
         if inspect.isclass(thing):
             page, without = render_class(name, thing)
             classes.append(page)

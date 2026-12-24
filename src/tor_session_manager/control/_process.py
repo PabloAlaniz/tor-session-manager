@@ -8,6 +8,7 @@ import tempfile
 import threading
 import time
 from collections.abc import Mapping
+from typing import IO
 
 from ..exceptions import TorLaunchError
 
@@ -34,7 +35,7 @@ def _torrc(config: Mapping[str, str | list[str]], take_ownership: bool) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _pump(stream, lines: "queue.Queue[str | None]") -> None:
+def _pump(stream: IO[str], lines: "queue.Queue[str | None]") -> None:
     """Forward Tor's stdout; keep draining after bootstrap so Tor never blocks."""
     for line in stream:
         lines.put(line.rstrip("\n"))
@@ -46,7 +47,7 @@ def launch_tor(
     tor_cmd: str = "tor",
     timeout: float = 90,
     take_ownership: bool = True,
-) -> subprocess.Popen:
+) -> subprocess.Popen[str]:
     """
     Start ``tor`` with ``config`` and return once it has fully bootstrapped.
 
@@ -77,6 +78,7 @@ def launch_tor(
             )
         except OSError as error:
             raise TorLaunchError(f"Cannot start {tor_cmd!r}: {error}") from error
+        assert process.stdout is not None
         lines: queue.Queue[str | None] = queue.Queue()
         threading.Thread(
             target=_pump, args=(process.stdout, lines), daemon=True

@@ -8,22 +8,28 @@ proxied IP checker.
 
 import re
 import socket
+from typing import TYPE_CHECKING, Any
 
 from .control import Controller
 from .exceptions import ControlAuthError
 
+if TYPE_CHECKING:
+    from .client import TorClient
+
 DIAGNOSTIC_TIMEOUT = 3.0
 
+Check = dict[str, Any]
 
-def _check(status, message=None, **details):
-    result = {"status": status}
+
+def _check(status: str, message: str | None = None, **details: Any) -> Check:
+    result: Check = {"status": status}
     if message:
         result["message"] = message
     result.update(details)
     return result
 
 
-def error_message(error, password=None):
+def error_message(error: BaseException, password: str | None = None) -> str:
     """Keep a supplied controller password out of diagnostic output."""
     message = str(error) or type(error).__name__
     if password:
@@ -31,7 +37,7 @@ def error_message(error, password=None):
     return message
 
 
-def _check_controller(client, checks):
+def _check_controller(client: "TorClient", checks: dict[str, Check]) -> None:
     try:
         controller = Controller.from_port(
             port=client.control_port, timeout=DIAGNOSTIC_TIMEOUT
@@ -81,7 +87,7 @@ def _check_controller(client, checks):
             pass
 
 
-def _check_socks(port):
+def _check_socks(port: int) -> Check:
     try:
         with socket.create_connection(
             ("127.0.0.1", port), timeout=DIAGNOSTIC_TIMEOUT
@@ -102,7 +108,7 @@ def _check_socks(port):
     return _check("ok")
 
 
-def collect_diagnostics(client):
+def collect_diagnostics(client: "TorClient") -> dict[str, Any]:
     """Return independent checks and readiness without hiding failed stages.
 
     ``ready`` requires control access, authentication, full bootstrap, a valid

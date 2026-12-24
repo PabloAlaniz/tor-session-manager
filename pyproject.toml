@@ -92,8 +92,7 @@ select = ["E", "F", "W", "I", "UP", "B"]
 [tool.mypy]
 python_version = "3.11"
 files = ["src"]
-warn_return_any = true
-warn_unused_configs = true
+strict = true
 ignore_missing_imports = true
 
 [tool.coverage.run]

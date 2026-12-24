@@ -2,8 +2,7 @@
 Circuit pool with best-circuit selection.
 
 Keeps several Tor circuits alive in parallel, benchmarks them, and lets you use
-the fastest — dropping slow or blocked ones. It ties together quality
-measurement (Sprint 3) and exit steering (Sprint 4).
+the fastest — dropping slow or blocked ones.
 
 Each "lane" in the pool is an ``httpx.Client`` carrying a distinct SOCKS
 username/password. Tor's ``IsolateSOCKSAuth`` (on by default) routes streams
@@ -15,13 +14,16 @@ attachment needed.
 import logging
 import secrets
 from dataclasses import dataclass
-from typing import Self
+from typing import TYPE_CHECKING, Self
 
 import httpx
 
 from .ip_checkers import fetch_ip_with_fallback
 from .quality import CircuitHealth, measure_latency, measure_throughput
 from .transport import make_client, proxies_dict, proxy_url
+
+if TYPE_CHECKING:
+    from .client import TorClient
 
 logger = logging.getLogger(__name__)
 
@@ -42,7 +44,7 @@ class PooledCircuit:
         return proxies_dict(self.proxy_url)
 
 
-def _sort_key(circuit: PooledCircuit):
+def _sort_key(circuit: PooledCircuit) -> tuple[float, float]:
     """Rank key: lower latency first, higher throughput as tiebreak."""
     health = circuit.health
     latency = (
@@ -69,7 +71,7 @@ class CircuitPool:
         ...     httpx.get(url, proxy=pool.pinned_proxy_url)
     """
 
-    def __init__(self, client, size: int = 3):
+    def __init__(self, client: "TorClient", size: int = 3) -> None:
         """
         Args:
             client: The :class:`TorClient` this pool belongs to (used for the
@@ -230,5 +232,5 @@ class CircuitPool:
     def __enter__(self) -> Self:
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+    def __exit__(self, *exc_info: object) -> None:
         self.close()

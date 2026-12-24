@@ -13,6 +13,8 @@ lever; for the handshake itself, ``TorClient(impersonate=...)`` (the
 ``[impersonate]`` extra) switches the transport to curl_cffi.
 """
 
+import random
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 
@@ -94,15 +96,18 @@ class HeaderRotator:
     (optionally with an ``rng``) to randomize the order once at construction.
     """
 
-    def __init__(self, profiles=None, shuffle: bool = False, rng=None):
+    def __init__(
+        self,
+        profiles: Iterable[HeaderProfile] | None = None,
+        shuffle: bool = False,
+        rng: random.Random | None = None,
+    ) -> None:
         self.profiles: list[HeaderProfile] = list(
             BROWSER_PROFILES if profiles is None else profiles
         )
         if not self.profiles:
             raise ValueError("At least one header profile is required")
         if shuffle:
-            import random
-
             (rng or random).shuffle(self.profiles)
         self._index = 0
 
