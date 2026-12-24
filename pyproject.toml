@@ -69,6 +69,7 @@ impersonate = [
 
 [dependency-groups]
 dev = [
+    "hypothesis>=6.177.3",
     "mypy>=2.5",
     "pytest>=9.0",
     "pytest-cov>=7.0",
@@ -94,6 +95,14 @@ files = ["src"]
 warn_return_any = true
 warn_unused_configs = true
 ignore_missing_imports = true
+
+[tool.coverage.run]
+source = ["tor_session_manager"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 95
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

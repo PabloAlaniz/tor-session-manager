@@ -216,6 +216,8 @@ def parse_router_status(text: str) -> RelayStatus:
                 fingerprint = base64.b64decode(identity).hex().upper()
             except (binascii.Error, ValueError):
                 fingerprint = ""
+            if not (parts[7].isascii() and parts[7].isdigit()):
+                raise ControlSocketError(f"Malformed router status line: {line!r}")
             return RelayStatus(
                 fingerprint=fingerprint,
                 nickname=parts[1],

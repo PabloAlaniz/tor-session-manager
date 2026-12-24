@@ -40,6 +40,7 @@ class FakeTor:
         self.raw_reply: bytes | None = None
         self.conf_error: str | None = None
         self.delays: dict[str, float] = {}
+        self.challenge_reply: str | None = None
         self._server = socket.socket()
         self._server.bind(("127.0.0.1", 0))
         self._server.listen(8)
@@ -76,13 +77,18 @@ class FakeTor:
     def _reply(self, command, state):
         verb, _, arg = command.partition(" ")
         if verb == "PROTOCOLINFO":
+            # Tor sends the path as a quoted string, backslashes escaped
+            # (they are the path separator on Windows).
+            cookie_file = str(self.cookie_file).replace("\\", "\\\\")
             return (
                 "250-PROTOCOLINFO 1\r\n"
                 f"250-AUTH METHODS={','.join(self.methods)} "
-                f'COOKIEFILE="{self.cookie_file}"\r\n'
+                f'COOKIEFILE="{cookie_file}"\r\n'
                 '250-VERSION Tor="0.4.8.13"\r\n250 OK\r\n'
             )
         if verb == "AUTHCHALLENGE":
+            if self.challenge_reply is not None:
+                return self.challenge_reply + "\r\n"
             client_nonce = bytes.fromhex(arg.split()[1])
             server_nonce = secrets.token_bytes(32)
             message = self.cookie + client_nonce + server_nonce
@@ -316,3 +322,10 @@ def hostile_environment(monkeypatch, request, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "missing-ca.pem"))
     monkeypatch.setenv("SSL_CERT_DIR", str(tmp_path / "missing-ca-dir"))
+
+
+@pytest.fixture
+def unused_tcp_port():
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        return probe.getsockname()[1]
