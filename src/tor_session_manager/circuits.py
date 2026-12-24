@@ -86,6 +86,63 @@ def _resolve_relay(
     )
 
 
+async def _resolve_relay_async(
+    controller: Any, fingerprint: str, nickname: str | None
+) -> RelayInfo:
+    """Async :func:`_resolve_relay`, for an asyncio controller."""
+    address: str | None = None
+    country: str | None = None
+
+    try:
+        status_entry = await controller.get_network_status(fingerprint)
+        address = getattr(status_entry, "address", None)
+        if not nickname:
+            nickname = getattr(status_entry, "nickname", None)
+    except Exception as e:  # noqa: BLE001 - resolution is best-effort
+        logger.debug("Could not resolve network status for %s: %s", fingerprint, e)
+
+    if address:
+        try:
+            country = await controller.get_info(f"ip-to-country/{address}")
+        except Exception as e:  # noqa: BLE001 - GeoIP is best-effort
+            logger.debug("Could not resolve country for %s: %s", address, e)
+
+    return RelayInfo(
+        fingerprint=fingerprint,
+        nickname=nickname,
+        address=address,
+        country=country,
+    )
+
+
+def _circuit_info(circuit: Any, path: list[RelayInfo]) -> CircuitInfo:
+    created = getattr(circuit, "created", None)
+    if created is not None and not isinstance(created, str):
+        created = created.isoformat()  # some backends hand back a datetime
+
+    return CircuitInfo(
+        id=circuit.id,
+        status=circuit.status,
+        purpose=getattr(circuit, "purpose", None),
+        path=path,
+        build_flags=getattr(circuit, "build_flags", None),
+        created=created,
+    )
+
+
+async def parse_circuit_async(controller: Any, circuit: Any) -> CircuitInfo:
+    """Async :func:`parse_circuit`, for an asyncio controller."""
+    path = [
+        RelayInfo(fingerprint=fingerprint, nickname=nickname)
+        for fingerprint, nickname in list(getattr(circuit, "path", []) or [])
+    ]
+    if path:
+        path[-1] = await _resolve_relay_async(
+            controller, path[-1].fingerprint, path[-1].nickname
+        )
+    return _circuit_info(circuit, path)
+
+
 def parse_circuit(controller: Any, circuit: Any) -> CircuitInfo:
     """
     Convert a circuit entry from the control port into a :class:`CircuitInfo`.
@@ -114,15 +171,4 @@ def parse_circuit(controller: Any, circuit: Any) -> CircuitInfo:
         else:
             path.append(RelayInfo(fingerprint=fingerprint, nickname=nickname))
 
-    created = getattr(circuit, "created", None)
-    if created is not None and not isinstance(created, str):
-        created = created.isoformat()  # some backends hand back a datetime
-
-    return CircuitInfo(
-        id=circuit.id,
-        status=circuit.status,
-        purpose=getattr(circuit, "purpose", None),
-        path=path,
-        build_flags=getattr(circuit, "build_flags", None),
-        created=created,
-    )
+    return _circuit_info(circuit, path)

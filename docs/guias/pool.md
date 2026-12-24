@@ -25,3 +25,11 @@ credencial por un circuito separado. `PooledCircuit` expone `session`, `proxy_ur
 (`CircuitHealth`) y `exit_ip`. `drop(circuit)` recicla un lane (nueva credencial = circuito nuevo),
 útil para descartar uno lento o bloqueado. Las credenciales llevan una parte aleatoria, así que los
 lanes tampoco comparten circuito con otro pool u otro proceso que use el mismo Tor.
+
+## Medición en paralelo y uso desde varios hilos
+
+`benchmark()` mide todos los carriles a la vez, un hilo por carril: como son circuitos
+independientes, el pool entero tarda más o menos lo que tarda el carril más lento.
+
+El pool se puede compartir entre hilos: armar, descartar, podar y fijar carriles está protegido por
+un lock.

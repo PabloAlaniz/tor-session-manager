@@ -30,6 +30,9 @@ proc.terminate()  # cerrar el Tor gestionado al terminar
 > con un mensaje claro. Para un transport que la librería no conoce hay que pasar su ruta en
 > `transport_paths`: el nombre que viene en una bridge line nunca elige qué binario ejecuta Tor.
 
+Si Tor no llega a arrancar del todo (sale antes, o no termina el bootstrap dentro de `timeout`), se
+levanta `TorLaunchError` y el proceso no queda corriendo.
+
 `UseBridges`/`Bridge`/`ClientTransportPlugin` son opciones de *arranque* de Tor (no se pueden encender
 en un Tor ya corriendo), por eso el flujo soportado es lanzar un Tor propio. También podés usar
 `parse_bridge_line()` y `build_bridge_config()` por separado si querés armar tu propio `torrc`.

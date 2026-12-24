@@ -1,14 +1,14 @@
 """
 Async Tor client for concurrent scraping.
 
-``TorClientAsync`` covers the core of the sync :class:`TorClient` on asyncio:
+``TorClientAsync`` is the asyncio counterpart of the sync :class:`TorClient`:
 requests go through an ``httpx.AsyncClient`` routed over Tor, and control
-operations (readiness, rotation, exit selection) use the asyncio control-port
-client, with no worker threads.
+operations (readiness, rotation, exit selection, circuit introspection) use
+the asyncio control-port client, with no worker threads.
 
-It is a subset, not a mirror. Circuit introspection, the circuit pool, header
-rotation, pacing and ``wait_for_new_ip`` exist only on the sync client, and it
-must be used as ``async with``: there is no per-call session outside it.
+Two things exist only on the sync client: the circuit pool and the stem control
+backend. And it must be used as ``async with`` (or closed with
+:meth:`TorClientAsync.aclose`): there is no per-call session outside it.
 """
 
 import asyncio
@@ -16,32 +16,28 @@ import logging
 import time
 from collections.abc import AsyncIterator, Container, Iterable
 from contextlib import asynccontextmanager
-from typing import Any, Self
+from typing import Any, Literal, Self, overload
 
 import httpx
 
+from ._base import ClientBase
 from .blocking import detect_block
-from .client import TorClient
+from .circuits import CircuitInfo, parse_circuit_async
 from .control import AsyncController, open_async_controller
 from .exceptions import (
-    BlockedResponseError,
     ControlAuthError,
     IPFetchError,
     TorConnectionError,
     TorNotReadyError,
     TorSessionError,
 )
-from .exits import format_exit_nodes
 from .ip_checkers import fetch_ip_with_fallback_async
 from .quality import CircuitHealth, measure_latency_async, measure_throughput_async
 from .transport import (
     Verify,
     aclose,
-    adapt_request_kwargs,
     httpx_errors,
     make_async_client,
-    proxy_url,
-    reject_proxy_overrides,
 )
 
 logger = logging.getLogger(__name__)
@@ -51,7 +47,7 @@ logger = logging.getLogger(__name__)
 AsyncResponse = httpx.Response
 
 
-class TorClientAsync:
+class TorClientAsync(ClientBase):
     """
     Async client for managing Tor sessions and concurrent requests.
 
@@ -61,19 +57,15 @@ class TorClientAsync:
         ...     responses = await client.gather_requests(urls)
     """
 
-    IP_CHECK_TIMEOUT = TorClient.IP_CHECK_TIMEOUT
-    DEFAULT_LATENCY_URL = TorClient.DEFAULT_LATENCY_URL
-    DEFAULT_THROUGHPUT_URL = TorClient.DEFAULT_THROUGHPUT_URL
-    DEFAULT_MEASURE_TIMEOUT = TorClient.DEFAULT_MEASURE_TIMEOUT
-    NEWNYM_INTERVAL = TorClient.NEWNYM_INTERVAL
-
     def __init__(
         self,
-        control_port: int = TorClient.DEFAULT_CONTROL_PORT,
-        socks_port: int = TorClient.DEFAULT_SOCKS_PORT,
+        control_port: int = ClientBase.DEFAULT_CONTROL_PORT,
+        socks_port: int = ClientBase.DEFAULT_SOCKS_PORT,
         password: str | None = None,
-        rotate_delay: float = TorClient.DEFAULT_ROTATE_DELAY,
+        rotate_delay: float = ClientBase.DEFAULT_ROTATE_DELAY,
         max_concurrency: int = 10,
+        rotate_headers: bool = False,
+        rate_limit: float | None = None,
         verify: Verify = True,
         impersonate: str | None = None,
     ) -> None:
@@ -84,31 +76,33 @@ class TorClientAsync:
             password: Control port password if not using cookie auth.
             rotate_delay: Seconds to wait after rotation (default: 2.0).
             max_concurrency: Requests :meth:`gather_requests` runs at once.
+            rotate_headers: Rotate browser header profiles per request
+                (default: False).
+            rate_limit: If set, minimum seconds between requests per host, with
+                adaptive backoff on 429/503 (default: None, no pacing).
             verify: TLS verification: True (default), a CA bundle path, or
                 an ``ssl.SSLContext``.
             impersonate: Browser to imitate at the TLS/HTTP2 level via
                 curl_cffi; needs the ``[impersonate]`` extra.
         """
-        self.control_port = control_port
-        self.socks_port = socks_port
-        self.password = password
-        self.rotate_delay = rotate_delay
+        super().__init__(
+            control_port=control_port,
+            socks_port=socks_port,
+            password=password,
+            rotate_delay=rotate_delay,
+            rotate_headers=rotate_headers,
+            rate_limit=rate_limit,
+            verify=verify,
+            impersonate=impersonate,
+        )
         self.max_concurrency = max_concurrency
-        self.verify = verify
-        self.impersonate = impersonate
         self._session: httpx.AsyncClient | None = None
-        self._newnym_at: float | None = None
         # Requests in flight per session, and sessions replaced by a rotation
         # that are still serving some: those close when their last one ends.
         self._in_flight: dict[int, int] = {}
         self._retired: dict[int, httpx.AsyncClient] = {}
 
     # -- lifecycle ------------------------------------------------------------
-
-    @property
-    def proxy_url(self) -> str:
-        """The ``socks5h://`` URL of Tor's SOCKS port."""
-        return proxy_url(self.socks_port)
 
     def _new_session(self) -> httpx.AsyncClient:
         return make_async_client(
@@ -124,6 +118,15 @@ class TorClientAsync:
         return self
 
     async def __aexit__(self, *exc_info: object) -> None:
+        await self.aclose()
+
+    async def aclose(self) -> None:
+        """
+        Close the HTTP sessions; safe to call more than once.
+
+        Leaving the ``async with`` block calls it. Use it directly when the
+        client's lifetime does not fit a block.
+        """
         if self._session is not None:
             await aclose(self._session)
             self._session = None
@@ -204,14 +207,10 @@ class TorClientAsync:
         Tor acts on at most one NEWNYM every ``NEWNYM_INTERVAL`` seconds, so a
         call made sooner after the previous one waits for the remainder first.
         """
-        now = time.monotonic()
-        send_at = now
-        if self._newnym_at is not None:
-            send_at = max(now, self._newnym_at + self.NEWNYM_INTERVAL)
-        self._newnym_at = send_at
-        if send_at > now:
-            logger.debug("Waiting %.1fs for Tor's NEWNYM interval", send_at - now)
-            await asyncio.sleep(send_at - now)
+        wait = self._newnym_wait()
+        if wait > 0:
+            logger.debug("Waiting %.1fs for Tor's NEWNYM interval", wait)
+            await asyncio.sleep(wait)
         async with await self._controller() as controller:
             await controller.signal("NEWNYM")
         await self._renew_session()
@@ -239,11 +238,9 @@ class TorClientAsync:
             ValueError: If neither countries nor fingerprints are given.
             ControlReplyError: If Tor rejects the constraint.
         """
-        exit_nodes = format_exit_nodes(countries=countries, fingerprints=fingerprints)
+        options = self._exit_options(countries, fingerprints, strict)
         async with await self._controller() as controller:
-            await controller.set_options(
-                {"ExitNodes": exit_nodes, "StrictNodes": "1" if strict else "0"}
-            )
+            await controller.set_options(options)
 
     async def set_exit_country(self, country: str, strict: bool = True) -> None:
         """Constrain exits to one country (see :meth:`set_exit_nodes`)."""
@@ -290,10 +287,82 @@ class TorClientAsync:
         try:
             return await self.get_ip()
         except IPFetchError as e:
-            raise TorSessionError(
-                "Could not establish a working circuit with the requested exit "
-                f"constraints (the country may have no usable exit nodes): {e}"
-            ) from e
+            raise self._no_working_circuit(e) from e
+
+    @asynccontextmanager
+    async def pinned_exit(
+        self,
+        countries: list[str] | None = None,
+        fingerprints: list[str] | None = None,
+        strict: bool = True,
+    ) -> AsyncIterator[Self]:
+        """
+        Pin the exit for the duration of an ``async with`` block, then clear it.
+
+        Applies the constraint, rotates to a matching circuit, yields, and
+        always resets the exit constraint on exit.
+        """
+        await self.set_exit_nodes(
+            countries=countries, fingerprints=fingerprints, strict=strict
+        )
+        try:
+            await self.rotate()
+            yield self
+        finally:
+            await self.reset_exit_nodes()
+
+    async def wait_for_new_ip(
+        self,
+        previous_ip: str | None = None,
+        max_attempts: int = 5,
+    ) -> str:
+        """
+        Rotate the circuit until the exit IP actually changes.
+
+        Args:
+            previous_ip: The IP to change away from. If None, it is captured
+                with ``get_ip()`` before rotating.
+            max_attempts: Maximum number of rotations to try (default: 5).
+
+        Returns:
+            The new (different) public IP address.
+
+        Raises:
+            TorSessionError: If the IP does not change after ``max_attempts``.
+        """
+        if previous_ip is None:
+            previous_ip = await self.get_ip()
+        for _ in range(max_attempts):
+            await self.rotate()
+            current_ip = await self.get_ip()
+            if current_ip != previous_ip:
+                return current_ip
+        raise self._ip_unchanged(max_attempts, previous_ip)
+
+    async def list_circuits(self) -> list[CircuitInfo]:
+        """List all Tor circuits currently known to the controller."""
+        async with await self._controller() as controller:
+            return [
+                await parse_circuit_async(controller, circuit)
+                for circuit in await controller.get_circuits()
+            ]
+
+    async def get_circuit_info(self, circuit_id: str | None = None) -> CircuitInfo:
+        """
+        Get details for a specific circuit, or the active one.
+
+        With ``circuit_id`` None, the most recently created circuit that is
+        BUILT and of GENERAL purpose is returned.
+
+        Raises:
+            TorSessionError: If the circuit id is not found, or no active
+                circuit exists.
+        """
+        return self._select_circuit(await self.list_circuits(), circuit_id)
+
+    async def get_exit_country(self, circuit_id: str | None = None) -> str | None:
+        """ISO country code of a circuit's exit relay, or None if unresolved."""
+        return (await self.get_circuit_info(circuit_id)).exit_country
 
     # -- data plane -----------------------------------------------------------
 
@@ -310,13 +379,19 @@ class TorClientAsync:
         **kwargs: Any,
     ) -> httpx.Response:
         """Make a request through Tor; proxy or transport overrides are rejected."""
-        reject_proxy_overrides(kwargs, "TorClientAsync.request")
-        kwargs = adapt_request_kwargs(kwargs, self.impersonate)
+        kwargs, host, wait = self._prepare_request(
+            url, kwargs, "TorClientAsync.request"
+        )
+        if wait > 0:
+            logger.debug("Pacing %s: sleeping %.2fs", host, wait)
+            await asyncio.sleep(wait)
         async with self._borrow_session() as session:
             with httpx_errors(self.impersonate):
-                return await session.request(
+                response = await session.request(
                     method, url, timeout=timeout or self.IP_CHECK_TIMEOUT, **kwargs
                 )
+        self._record_response(host, response)
+        return response
 
     async def request_with_retry(
         self,
@@ -339,11 +414,11 @@ class TorClientAsync:
             if attempt < max_rotations:
                 logger.info("Response blocked (%s); rotating exit and retrying", reason)
                 await self.rotate()
-        raise BlockedResponseError(
-            f"Still blocked after {max_rotations} rotation(s): {reason}",
-            reason=reason,
-            response=response,
-        )
+        raise self._still_blocked(max_rotations, reason, response)
+
+    async def is_exit_blocklisted(self, url: str) -> str | None:
+        """The block reason when fetching ``url`` looks blocked, else None."""
+        return detect_block(await self.request(url))
 
     async def measure_latency(
         self,
@@ -397,27 +472,57 @@ class TorClientAsync:
             measured_at=time.time(),
         )
 
+    @overload
     async def gather_requests(
         self,
         urls: Iterable[str],
         method: str = "GET",
+        *,
+        return_exceptions: Literal[False] = False,
         **kwargs: Any,
-    ) -> list[httpx.Response | None]:
+    ) -> list[httpx.Response | None]: ...
+
+    @overload
+    async def gather_requests(
+        self,
+        urls: Iterable[str],
+        method: str = "GET",
+        *,
+        return_exceptions: Literal[True],
+        **kwargs: Any,
+    ) -> list[httpx.Response | Exception]: ...
+
+    async def gather_requests(
+        self,
+        urls: Iterable[str],
+        method: str = "GET",
+        *,
+        return_exceptions: bool = False,
+        **kwargs: Any,
+    ) -> list[httpx.Response | None] | list[httpx.Response | Exception]:
         """
         Fetch many URLs concurrently through Tor.
 
-        Concurrency is bounded by ``max_concurrency`` via a semaphore. A URL
-        that errors resolves to ``None`` in its position (results stay aligned
-        with ``urls``).
+        Concurrency is bounded by ``max_concurrency`` via a semaphore, and
+        results stay aligned with ``urls``.
+
+        Args:
+            urls: The URLs to fetch.
+            method: HTTP method for all of them (default: "GET").
+            return_exceptions: What a failed URL leaves in its position: None
+                (default), or with True the exception itself, so the cause is
+                not lost.
+            **kwargs: Passed through to :meth:`request`.
         """
         semaphore = asyncio.Semaphore(self.max_concurrency)
 
-        async def _fetch(url: str) -> httpx.Response | None:
+        async def _fetch(url: str) -> httpx.Response | Exception | None:
             async with semaphore:
                 try:
                     return await self.request(url, method=method, **kwargs)
                 except Exception as e:  # noqa: BLE001 - tolerant per-URL
                     logger.debug("Request to %s failed: %s", url, e)
-                    return None
+                    return e if return_exceptions else None
 
-        return await asyncio.gather(*(_fetch(url) for url in urls))
+        results: list[Any] = await asyncio.gather(*(_fetch(url) for url in urls))
+        return results

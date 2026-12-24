@@ -13,6 +13,8 @@ attachment needed.
 
 import logging
 import secrets
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
@@ -87,11 +89,14 @@ class CircuitPool:
         # credentials, whoever opens them. A random part keeps this pool's
         # lanes apart from any other pool or process using the same Tor.
         self._isolation = secrets.token_hex(8)
+        # Guards the lane list and the pin, so a pool can be shared by threads.
+        self._lock = threading.RLock()
 
     def _new_lane(self) -> PooledCircuit:
         """Create a new lane with a unique SOCKS credential (fresh circuit)."""
-        self._counter += 1
-        name = f"tsm{self._counter}"
+        with self._lock:
+            self._counter += 1
+            name = f"tsm{self._counter}"
         url = proxy_url(
             self.client.socks_port,
             username=f"{name}-{self._isolation}",
@@ -106,10 +111,11 @@ class CircuitPool:
 
     def build(self) -> Self:
         """Create ``size`` fresh lanes, replacing any existing ones."""
-        self.close()
-        self.circuits = [self._new_lane() for _ in range(self.size)]
-        self.pinned = None
-        logger.info("Built circuit pool with %d lanes", len(self.circuits))
+        with self._lock:
+            self.close()
+            self.circuits = [self._new_lane() for _ in range(self.size)]
+            self.pinned = None
+            logger.info("Built circuit pool with %d lanes", len(self.circuits))
         return self
 
     def benchmark(
@@ -121,13 +127,15 @@ class CircuitPool:
         """
         Benchmark every lane, populating each one's ``health`` and ``exit_ip``.
 
+        Lanes are measured in parallel, one thread each: they are independent
+        circuits, so the whole pool takes about as long as its slowest lane.
         Measurements are best-effort per lane: a failing metric is left None.
         """
         latency_url = latency_url or self.client.DEFAULT_LATENCY_URL
         throughput_url = throughput_url or self.client.DEFAULT_THROUGHPUT_URL
         timeout = self.client.DEFAULT_MEASURE_TIMEOUT
 
-        for circuit in self.circuits:
+        def measure(circuit: PooledCircuit) -> None:
             latency_ms: float | None = None
             throughput_kbps: float | None = None
             try:
@@ -154,11 +162,19 @@ class CircuitPool:
             except Exception as e:  # noqa: BLE001 - best-effort
                 logger.debug("Lane %s exit IP failed: %s", circuit.name, e)
 
+        with self._lock:
+            lanes = list(self.circuits)
+        if lanes:
+            with ThreadPoolExecutor(
+                max_workers=len(lanes), thread_name_prefix="tsm-lane"
+            ) as executor:
+                list(executor.map(measure, lanes))
         return self
 
     def ranked(self) -> list[PooledCircuit]:
         """Lanes ordered best-first (lowest latency, highest throughput)."""
-        return sorted(self.circuits, key=_sort_key)
+        with self._lock:
+            return sorted(self.circuits, key=_sort_key)
 
     def fastest(self) -> PooledCircuit | None:
         """The best lane, or None if the pool is empty."""
@@ -167,24 +183,23 @@ class CircuitPool:
 
     def pin_fastest(self) -> PooledCircuit | None:
         """Pin the fastest lane as the active circuit and return it."""
-        self.pinned = self.fastest()
-        if self.pinned is not None:
-            logger.info(
-                "Pinned fastest lane %s (exit %s)",
-                self.pinned.name,
-                self.pinned.exit_ip,
-            )
-        return self.pinned
+        with self._lock:
+            pinned = self.pinned = self.fastest()
+        if pinned is not None:
+            logger.info("Pinned fastest lane %s (exit %s)", pinned.name, pinned.exit_ip)
+        return pinned
 
     @property
     def pinned_proxies(self) -> dict[str, str] | None:
         """``requests``-style proxy mapping of the pinned lane, or None."""
-        return self.pinned.proxies if self.pinned else None
+        pinned = self.pinned
+        return pinned.proxies if pinned else None
 
     @property
     def pinned_proxy_url(self) -> str | None:
         """Proxy URL of the pinned lane (for ``httpx``), or None."""
-        return self.pinned.proxy_url if self.pinned else None
+        pinned = self.pinned
+        return pinned.proxy_url if pinned else None
 
     def drop(self, circuit: PooledCircuit) -> PooledCircuit:
         """
@@ -199,35 +214,38 @@ class CircuitPool:
         Raises:
             ValueError: If the lane is not part of this pool.
         """
-        if circuit not in self.circuits:
-            raise ValueError("Circuit is not part of this pool")
+        with self._lock:
+            if circuit not in self.circuits:
+                raise ValueError("Circuit is not part of this pool")
 
-        index = self.circuits.index(circuit)
+            index = self.circuits.index(circuit)
+            if self.pinned is circuit:
+                self.pinned = None
+
+            replacement = self._new_lane()
+            self.circuits[index] = replacement
         circuit.session.close()
-        if self.pinned is circuit:
-            self.pinned = None
-
-        replacement = self._new_lane()
-        self.circuits[index] = replacement
         logger.info("Dropped lane %s, replaced with %s", circuit.name, replacement.name)
         return replacement
 
     def prune(self, keep: int = 1) -> None:
         """Drop all but the best ``keep`` lanes (by rank)."""
-        survivors = self.ranked()[:keep]
-        for circuit in list(self.circuits):
-            if circuit not in survivors:
-                circuit.session.close()
-                if self.pinned is circuit:
-                    self.pinned = None
-        self.circuits = survivors
+        with self._lock:
+            survivors = self.ranked()[:keep]
+            dropped = [c for c in self.circuits if c not in survivors]
+            if self.pinned in dropped:
+                self.pinned = None
+            self.circuits = survivors
+        for circuit in dropped:
+            circuit.session.close()
 
     def close(self) -> None:
         """Close all lane sessions."""
-        for circuit in self.circuits:
+        with self._lock:
+            lanes, self.circuits = self.circuits, []
+            self.pinned = None
+        for circuit in lanes:
             circuit.session.close()
-        self.circuits = []
-        self.pinned = None
 
     def __enter__(self) -> Self:
         return self
