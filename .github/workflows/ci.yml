@@ -26,6 +26,7 @@ jobs:
       - run: uv run ruff format --check .
       - run: uv run ruff check .
       - run: uv run mypy
+      - run: uv run python tools/gen_api.py --check
 
   test:
     name: test (python ${{ matrix.python }}${{ matrix.os != 'ubuntu-latest' && format(', {0}', matrix.os) || '' }})

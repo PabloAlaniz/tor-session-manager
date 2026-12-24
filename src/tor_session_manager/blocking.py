@@ -3,7 +3,7 @@ Destination-block detection.
 
 Many sites block Tor exit IPs outright — with a 403/429, a Cloudflare
 "checking your browser" interstitial, or a CAPTCHA challenge. This module
-inspects a ``requests.Response`` and reports whether it looks blocked, so the
+inspects an HTTP response and reports whether it looks blocked, so the
 client can rotate to a fresh exit and retry.
 
 Detection is heuristic by nature (a legitimate 403 can look like a block), so
@@ -11,6 +11,8 @@ the markers and statuses are deliberately specific and overridable per call.
 """
 
 import logging
+from collections.abc import Container, Iterable
+from typing import Any
 
 logger = logging.getLogger(__name__)
 
@@ -35,12 +37,16 @@ CHALLENGE_MARKERS = (
 _BODY_SCAN_LIMIT = 20000
 
 
-def detect_block(response, markers=None, statuses=None) -> str | None:
+def detect_block(
+    response: Any,
+    markers: Iterable[str] | None = None,
+    statuses: Container[int] | None = None,
+) -> str | None:
     """
     Return a short reason if ``response`` looks blocked, else None.
 
     Args:
-        response: A ``requests.Response`` (or any object exposing
+        response: An ``httpx.Response`` (or any object exposing
             ``status_code``, ``headers`` and ``text``).
         markers: Override for the challenge body markers (defaults to
             ``CHALLENGE_MARKERS``).

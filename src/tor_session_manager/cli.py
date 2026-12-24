@@ -52,7 +52,7 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _port(value):
+def _port(value: str) -> int:
     try:
         port = int(value)
     except ValueError:
@@ -64,8 +64,10 @@ def _port(value):
     return port
 
 
-def _add_common_arguments(parser, suppress_defaults=False):
-    def default(value):
+def _add_common_arguments(
+    parser: argparse.ArgumentParser, suppress_defaults: bool = False
+) -> None:
+    def default(value: Any) -> Any:
         return argparse.SUPPRESS if suppress_defaults else value
 
     parser.add_argument(
@@ -99,7 +101,7 @@ def _add_common_arguments(parser, suppress_defaults=False):
     )
 
 
-def _emit(payload, as_json: bool, human: str) -> None:
+def _emit(payload: dict[str, Any], as_json: bool, human: str) -> None:
     if as_json:
         print(json.dumps(payload))
     else:
@@ -150,7 +152,7 @@ def _cmd_benchmark(client: TorClient, as_json: bool) -> int:
 
 
 def _cmd_status(client: TorClient, as_json: bool) -> int:
-    snapshot = {
+    snapshot: dict[str, Any] = {
         "version": __version__,
         **collect_diagnostics(client),
         "exit_country": None,
@@ -216,7 +218,8 @@ def _password(args: argparse.Namespace, parser: argparse.ArgumentParser) -> str 
     return os.environ.get(PASSWORD_ENV) or None
 
 
-def main(argv: list | None = None) -> int:
+def main(argv: list[str] | None = None) -> int:
+    """Run the ``tor-session`` command line and return its exit status."""
     parser = _build_parser()
     args = parser.parse_args(argv)
     password = _password(args, parser)

@@ -21,6 +21,11 @@ wrapped: they are ``httpx`` exceptions, all under ``httpx.HTTPError``. Invalid
 arguments raise ``ValueError``.
 """
 
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import httpx
+
 
 class TorSessionError(Exception):
     """Base exception for Tor Session Manager."""
@@ -53,9 +58,18 @@ class AllIPCheckersFailedError(IPFetchError):
 
 
 class BlockedResponseError(TorSessionError):
-    """Raised when a request stays blocked after exhausting exit rotations."""
+    """Raised when a request stays blocked after exhausting exit rotations.
 
-    def __init__(self, message, reason=None, response=None):
+    ``reason`` is what :func:`detect_block` reported for the last attempt and
+    ``response`` is that last response.
+    """
+
+    def __init__(
+        self,
+        message: str,
+        reason: str | None = None,
+        response: "httpx.Response | None" = None,
+    ) -> None:
         super().__init__(message)
         self.reason = reason
         self.response = response
@@ -98,6 +112,6 @@ class ControlReplyError(ControllerError):
     unknown option, an invalid value...). ``code`` is the reply's status code.
     """
 
-    def __init__(self, message: str, code: str | None = None):
+    def __init__(self, message: str, code: str | None = None) -> None:
         super().__init__(message)
         self.code = code

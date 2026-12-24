@@ -79,7 +79,8 @@ def proxies_dict(url: str) -> dict[str, str]:
     return {"http": url, "https": url}
 
 
-def reject_proxy_overrides(kwargs: dict, owner: str) -> None:
+def reject_proxy_overrides(kwargs: dict[str, Any], owner: str) -> None:
+    """Refuse request options that would route a request away from Tor."""
     overrides = FORBIDDEN_REQUEST_KWARGS.intersection(kwargs)
     if overrides:
         raise ValueError(
@@ -144,7 +145,9 @@ def make_async_client(
     )
 
 
-def adapt_request_kwargs(kwargs: dict, impersonate: str | None) -> dict:
+def adapt_request_kwargs(
+    kwargs: dict[str, Any], impersonate: str | None
+) -> dict[str, Any]:
     """Accept the httpx spelling of the common options on a curl_cffi session.
 
     Raises:

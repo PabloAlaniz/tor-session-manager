@@ -45,6 +45,7 @@ uv run pytest --cov=tor_session_manager --cov-report=term-missing   # tests
 uv run ruff format .                                               # formato
 uv run ruff check --fix .                                          # lint y orden de imports
 uv run mypy                                                        # tipos
+uv run python tools/gen_api.py --check                             # docstrings de la API pública
 ```
 
 Opcional: `uvx pre-commit install` corre ruff y mypy antes de cada commit.

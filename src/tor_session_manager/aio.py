@@ -14,15 +14,15 @@ must be used as ``async with``: there is no per-call session outside it.
 import asyncio
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Container, Iterable
 from contextlib import asynccontextmanager
-from typing import Self
+from typing import Any, Self
 
 import httpx
 
 from .blocking import detect_block
 from .client import TorClient
-from .control import open_async_controller
+from .control import AsyncController, open_async_controller
 from .exceptions import (
     BlockedResponseError,
     ControlAuthError,
@@ -76,7 +76,19 @@ class TorClientAsync:
         max_concurrency: int = 10,
         verify: Verify = True,
         impersonate: str | None = None,
-    ):
+    ) -> None:
+        """
+        Args:
+            control_port: Tor control port (default: 9051).
+            socks_port: Tor SOCKS proxy port (default: 9050).
+            password: Control port password if not using cookie auth.
+            rotate_delay: Seconds to wait after rotation (default: 2.0).
+            max_concurrency: Requests :meth:`gather_requests` runs at once.
+            verify: TLS verification: True (default), a CA bundle path, or
+                an ``ssl.SSLContext``.
+            impersonate: Browser to imitate at the TLS/HTTP2 level via
+                curl_cffi; needs the ``[impersonate]`` extra.
+        """
         self.control_port = control_port
         self.socks_port = socks_port
         self.password = password
@@ -111,7 +123,7 @@ class TorClientAsync:
         self._session = self._new_session()
         return self
 
-    async def __aexit__(self, exc_type, exc_val, exc_tb) -> None:
+    async def __aexit__(self, *exc_info: object) -> None:
         if self._session is not None:
             await aclose(self._session)
             self._session = None
@@ -156,7 +168,7 @@ class TorClientAsync:
 
     # -- control plane --------------------------------------------------------
 
-    async def _controller(self):
+    async def _controller(self) -> AsyncController:
         try:
             return await open_async_controller(self.control_port, self.password)
         except TorSessionError:
@@ -211,6 +223,22 @@ class TorClientAsync:
         fingerprints: list[str] | None = None,
         strict: bool = True,
     ) -> None:
+        """
+        Constrain which exit nodes Tor may use for new circuits.
+
+        The constraint stays until :meth:`reset_exit_nodes`. Call
+        :meth:`rotate` afterwards to build a circuit that honours it.
+
+        Args:
+            countries: ISO country codes.
+            fingerprints: Relay fingerprints.
+            strict: If True (default), Tor uses only matching exits; if False,
+                it prefers them but may fall back.
+
+        Raises:
+            ValueError: If neither countries nor fingerprints are given.
+            ControlReplyError: If Tor rejects the constraint.
+        """
         exit_nodes = format_exit_nodes(countries=countries, fingerprints=fingerprints)
         async with await self._controller() as controller:
             await controller.set_options(
@@ -218,9 +246,11 @@ class TorClientAsync:
             )
 
     async def set_exit_country(self, country: str, strict: bool = True) -> None:
+        """Constrain exits to one country (see :meth:`set_exit_nodes`)."""
         await self.set_exit_nodes(countries=[country], strict=strict)
 
     async def reset_exit_nodes(self) -> None:
+        """Clear any exit-node constraint set by :meth:`set_exit_nodes`."""
         async with await self._controller() as controller:
             await controller.reset_conf("ExitNodes", "StrictNodes")
 
@@ -231,6 +261,23 @@ class TorClientAsync:
         strict: bool = True,
         verify: bool = True,
     ) -> str | None:
+        """
+        Build a fresh circuit, optionally through a chosen exit.
+
+        Args:
+            exit_country: If given, constrain the exit to this country.
+            exit_fingerprint: If given, constrain the exit to this relay.
+            strict: See :meth:`set_exit_nodes`.
+            verify: If True (default), confirm a working circuit exists by
+                fetching the public IP.
+
+        Returns:
+            The new public IP if ``verify`` is True, else None.
+
+        Raises:
+            TorSessionError: If ``verify`` is True and no working circuit could
+                be established with the requested constraints.
+        """
         if exit_country or exit_fingerprint:
             await self.set_exit_nodes(
                 countries=[exit_country] if exit_country else None,
@@ -260,7 +307,7 @@ class TorClientAsync:
         url: str,
         method: str = "GET",
         timeout: float | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> httpx.Response:
         """Make a request through Tor; proxy or transport overrides are rejected."""
         reject_proxy_overrides(kwargs, "TorClientAsync.request")
@@ -276,10 +323,10 @@ class TorClientAsync:
         url: str,
         method: str = "GET",
         max_rotations: int = 3,
-        markers=None,
-        statuses=None,
+        markers: Iterable[str] | None = None,
+        statuses: Container[int] | None = None,
         timeout: float | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> httpx.Response:
         """Like :meth:`request` but rotates the exit when blocked."""
         reason = None
@@ -352,9 +399,9 @@ class TorClientAsync:
 
     async def gather_requests(
         self,
-        urls,
+        urls: Iterable[str],
         method: str = "GET",
-        **kwargs,
+        **kwargs: Any,
     ) -> list[httpx.Response | None]:
         """
         Fetch many URLs concurrently through Tor.

@@ -6,6 +6,8 @@ fixture available in any test suite. The fixture skips the test if Tor is not
 running/ready, so suites don't hard-fail in environments without Tor.
 """
 
+from collections.abc import Iterator
+
 import pytest
 
 from .client import TorClient
@@ -13,7 +15,7 @@ from .exceptions import TorConnectionError
 
 
 @pytest.fixture
-def tor_client():
+def tor_client() -> Iterator[TorClient]:
     """Yield a ready :class:`TorClient`, or skip if Tor is unavailable."""
     client = TorClient()
     try:

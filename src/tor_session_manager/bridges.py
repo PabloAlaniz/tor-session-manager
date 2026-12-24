@@ -17,6 +17,7 @@ bundled; they are resolved from PATH (or passed explicitly).
 import logging
 import re
 import shutil
+import subprocess
 from dataclasses import dataclass
 
 from .control import launch_tor
@@ -201,7 +202,7 @@ def launch_bridged_tor(
     timeout: int = 90,
     extra_config: dict[str, str | list[str]] | None = None,
     take_ownership: bool = True,
-):
+) -> subprocess.Popen[str]:
     """
     Launch a managed Tor process configured with the given bridges.
 

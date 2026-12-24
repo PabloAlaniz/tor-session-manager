@@ -6,8 +6,9 @@ A Python client for managing Tor circuits and sessions programmatically.
 
 import logging
 import time
+from collections.abc import Container, Iterable, Iterator
 from contextlib import contextmanager
-from typing import Self
+from typing import TYPE_CHECKING, Any, Self
 from urllib.parse import urlparse
 
 import httpx
@@ -25,7 +26,9 @@ from .exceptions import (
     TorSessionError,
 )
 from .exits import format_exit_nodes
+from .fingerprint import HeaderRotator
 from .ip_checkers import fetch_ip_with_fallback
+from .pacing import RateLimiter
 from .quality import CircuitHealth, measure_latency, measure_throughput
 from .transport import (
     Verify,
@@ -36,6 +39,9 @@ from .transport import (
     proxy_url,
     reject_proxy_overrides,
 )
+
+if TYPE_CHECKING:
+    from .pool import CircuitPool
 
 logger = logging.getLogger(__name__)
 
@@ -62,7 +68,6 @@ class TorClient:
     DEFAULT_ROTATE_DELAY = 2.0
     # Tor acts on at most one NEWNYM every 10 seconds; a faster one is deferred.
     NEWNYM_INTERVAL = 10.0
-    IP_CHECK_URL = "https://api.ipify.org/?format=json"
     IP_CHECK_TIMEOUT = 30
     CIRCUIT_STATUS_BUILT = "BUILT"
     CIRCUIT_PURPOSE_GENERAL = "GENERAL"
@@ -81,7 +86,7 @@ class TorClient:
         control_backend: str = "native",
         verify: Verify = True,
         impersonate: str | None = None,
-    ):
+    ) -> None:
         """
         Initialize the Tor client.
 
@@ -118,16 +123,12 @@ class TorClient:
         self._session: httpx.Client | None = None
         self._newnym_at: float | None = None
 
-        self._header_rotator = None
+        self._header_rotator: HeaderRotator | None = None
         if rotate_headers:
-            from .fingerprint import HeaderRotator
-
             self._header_rotator = HeaderRotator()
 
-        self._rate_limiter = None
+        self._rate_limiter: RateLimiter | None = None
         if rate_limit is not None:
-            from .pacing import RateLimiter
-
             self._rate_limiter = RateLimiter(min_interval=rate_limit)
 
     def __enter__(self) -> Self:
@@ -139,7 +140,7 @@ class TorClient:
         self._session = self._create_session()
         return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
+    def __exit__(self, *exc_info: object) -> None:
         """Context manager exit - cleanup."""
         if self._session:
             self._session.close()
@@ -151,7 +152,7 @@ class TorClient:
             self.proxy_url, verify=self.verify, impersonate=self.impersonate
         )
 
-    def _get_controller(self):
+    def _get_controller(self) -> Any:
         """Get an authenticated Tor controller connection."""
         try:
             return open_controller(
@@ -163,7 +164,7 @@ class TorClient:
             raise TorConnectionError(f"Failed to connect to Tor controller: {e}") from e
 
     @contextmanager
-    def _control(self):
+    def _control(self) -> Iterator[Any]:
         """An authenticated controller whose failures are library exceptions."""
         with self._get_controller() as controller:
             try:
@@ -189,7 +190,7 @@ class TorClient:
         try:
             with self._get_controller() as controller:
                 status = controller.get_info("status/bootstrap-phase")
-                is_ready = "PROGRESS=100" in status
+                is_ready: bool = "PROGRESS=100" in status
                 logger.debug(f"Tor bootstrap status: {status}")
                 return is_ready
         except ControlAuthError:
@@ -319,7 +320,7 @@ class TorClient:
         )
 
     @contextmanager
-    def rotated_session(self):
+    def rotated_session(self) -> Iterator[Self]:
         """
         Context manager that rotates the circuit before yielding.
 
@@ -508,8 +509,8 @@ class TorClient:
 
     def set_exit_nodes(
         self,
-        countries: list | None = None,
-        fingerprints: list | None = None,
+        countries: list[str] | None = None,
+        fingerprints: list[str] | None = None,
         strict: bool = True,
     ) -> None:
         """
@@ -608,10 +609,10 @@ class TorClient:
     @contextmanager
     def pinned_exit(
         self,
-        countries: list | None = None,
-        fingerprints: list | None = None,
+        countries: list[str] | None = None,
+        fingerprints: list[str] | None = None,
         strict: bool = True,
-    ):
+    ) -> Iterator[Self]:
         """
         Context manager that pins the exit for its duration, then clears it.
 
@@ -640,7 +641,7 @@ class TorClient:
         url: str,
         method: str = "GET",
         timeout: float | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> httpx.Response:
         """
         Make an HTTP request through the Tor SOCKS proxy.
@@ -692,10 +693,10 @@ class TorClient:
         url: str,
         method: str = "GET",
         max_rotations: int = 3,
-        markers=None,
-        statuses=None,
+        markers: Iterable[str] | None = None,
+        statuses: Container[int] | None = None,
         timeout: float | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> httpx.Response:
         """
         Request ``url``, rotating to a fresh exit when the response looks blocked.
@@ -749,7 +750,7 @@ class TorClient:
         """
         return detect_block(self.request(url))
 
-    def circuit_pool(self, size: int = 3):
+    def circuit_pool(self, size: int = 3) -> "CircuitPool":
         """
         Create a :class:`CircuitPool` of isolated circuits bound to this client.
 

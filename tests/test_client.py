@@ -5,6 +5,7 @@ import pytest
 
 from tor_session_manager.client import TorClient, rotate_and_get_ip
 from tor_session_manager.exceptions import IPFetchError
+from tor_session_manager.ip_checkers import IP_CHECKERS
 
 
 class _FakeController:
@@ -84,7 +85,7 @@ def test_get_ip_success(monkeypatch):
             self.closed = False
 
         def get(self, url, timeout):
-            assert url == TorClient.IP_CHECK_URL
+            assert url == IP_CHECKERS[0][0]
             assert timeout == TorClient.IP_CHECK_TIMEOUT
             return _Resp()
 
