@@ -71,3 +71,9 @@ def scrape_con_rotacion(urls: list[str], delay: float = 1.0):
 
     return resultados
 ```
+
+## Más ejemplos
+
+En [`examples/`](https://github.com/PabloAlaniz/tor-session-manager/tree/main/examples) hay scripts completos (rotación, exit por país, reintento
+ante bloqueos, pool, async) y un Docker Compose con Tor ya configurado, para probar sin tocar el
+`torrc` de tu máquina.

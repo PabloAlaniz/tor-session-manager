@@ -1,0 +1,31 @@
+# A Tor ready to use, without touching the torrc of your machine.
+#
+#   export TOR_CONTROL_PASSWORD='choose-one'
+#   docker compose up --build tor          # Tor only, for scripts on your machine
+#   docker compose up --build              # Tor plus a demo that rotates the IP
+#
+# With only `tor` running, the examples of the parent directory work from the
+# host: TorClient(password=os.environ["TOR_CONTROL_PASSWORD"]).
+
+services:
+  tor:
+    build:
+      context: .
+      dockerfile: Dockerfile.tor
+    environment:
+      TOR_CONTROL_PASSWORD: ${TOR_CONTROL_PASSWORD:?Set TOR_CONTROL_PASSWORD}
+    ports:
+      # Published on the loopback interface only: nobody else on your network
+      # can reach the SOCKS port or the control port.
+      - "127.0.0.1:9050:9050"
+      - "127.0.0.1:9051:9051"
+
+  demo:
+    build:
+      context: ../..
+      dockerfile: examples/docker/Dockerfile.app
+    depends_on:
+      - tor
+    environment:
+      TOR_HOST: tor
+      TOR_CONTROL_PASSWORD: ${TOR_CONTROL_PASSWORD:?Set TOR_CONTROL_PASSWORD}
