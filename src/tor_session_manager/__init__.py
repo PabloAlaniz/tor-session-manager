@@ -29,7 +29,7 @@ from .pacing import RateLimiter
 from .pool import CircuitPool, PooledCircuit
 from .quality import CircuitHealth
 
-__version__ = "2.0.0"  # x-release-please-version
+__version__ = "2.1.0"  # x-release-please-version
 __author__ = "Pablo Alaniz"
 __email__ = "pablo@culturainteractiva.com"
 

@@ -1,5 +1,19 @@
 # Changelog
 
+## [2.1.0](https://github.com/PabloAlaniz/tor-session-manager/compare/v2.0.0...v2.1.0) (2026-12-26)
+
+
+### Features
+
+* el cliente async iguala al sync, cierre explícito y pool medido en paralelo ([#29](https://github.com/PabloAlaniz/tor-session-manager/issues/29)) ([530d12b](https://github.com/PabloAlaniz/tor-session-manager/commit/530d12bde4a2a284c36803bdc00000552f7aaa6a))
+* host y socket Unix configurables, circuito activo real y exits que se restauran ([#30](https://github.com/PabloAlaniz/tor-session-manager/issues/30)) ([41e096b](https://github.com/PabloAlaniz/tor-session-manager/commit/41e096b2cc198ecf60f1cc50c33b4899d4a66de5))
+
+
+### Documentation
+
+* configurar Tor, garantías y límites, puerto de control directo y migración completa ([#26](https://github.com/PabloAlaniz/tor-session-manager/issues/26)) ([ed93bc9](https://github.com/PabloAlaniz/tor-session-manager/commit/ed93bc9d221eac8af79bcd6105e7ea443815f844))
+* sitio de documentación y README breve ([#24](https://github.com/PabloAlaniz/tor-session-manager/issues/24)) ([f381456](https://github.com/PabloAlaniz/tor-session-manager/commit/f3814562f6ee3eba4430d6470b91faca5df4a980))
+
 ## [2.0.0](https://github.com/PabloAlaniz/tor-session-manager/compare/v1.11.0...v2.0.0) (2026-12-23)
 
 
