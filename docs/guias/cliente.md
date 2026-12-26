@@ -43,6 +43,7 @@ TorClient(
 | `circuit_pool(size=3)` | Crear un `CircuitPool` de circuitos aislados ligado a este cliente |
 | `request(url, method="GET", ...)` | Hacer un request a través de Tor; devuelve un `httpx.Response` |
 | `request_with_retry(url, max_rotations=3, ...)` | Request que rota a un exit nuevo si detecta bloqueo |
+| `close()` | Cerrar la sesión HTTP abierta por `with`; salir del bloque ya lo hace |
 | `is_exit_blocklisted(url)` | Motivo de bloqueo del exit actual al pedir `url` (o `None`) |
 | `proxy_url` | URL `socks5h://` del puerto SOCKS, para `httpx.Client(proxy=...)` |
 | `proxies` | La misma URL como dict `{"http": ..., "https": ...}`, para `requests` |

@@ -9,15 +9,14 @@ import time
 from collections.abc import Container, Iterable, Iterator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Self
-from urllib.parse import urlparse
 
 import httpx
 
+from ._base import ClientBase
 from .blocking import detect_block
 from .circuits import CircuitInfo, parse_circuit
 from .control import check_backend, open_controller
 from .exceptions import (
-    BlockedResponseError,
     ControlAuthError,
     ControllerError,
     IPFetchError,
@@ -25,19 +24,12 @@ from .exceptions import (
     TorNotReadyError,
     TorSessionError,
 )
-from .exits import format_exit_nodes
-from .fingerprint import HeaderRotator
 from .ip_checkers import fetch_ip_with_fallback
-from .pacing import RateLimiter
 from .quality import CircuitHealth, measure_latency, measure_throughput
 from .transport import (
     Verify,
-    adapt_request_kwargs,
     httpx_errors,
     make_client,
-    proxies_dict,
-    proxy_url,
-    reject_proxy_overrides,
 )
 
 if TYPE_CHECKING:
@@ -46,7 +38,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class TorClient:
+class TorClient(ClientBase):
     """
     A client for managing Tor sessions and rotating circuits.
 
@@ -63,24 +55,12 @@ class TorClient:
         ...     print(f"New IP: {client.get_ip()}")
     """
 
-    DEFAULT_CONTROL_PORT = 9051
-    DEFAULT_SOCKS_PORT = 9050
-    DEFAULT_ROTATE_DELAY = 2.0
-    # Tor acts on at most one NEWNYM every 10 seconds; a faster one is deferred.
-    NEWNYM_INTERVAL = 10.0
-    IP_CHECK_TIMEOUT = 30
-    CIRCUIT_STATUS_BUILT = "BUILT"
-    CIRCUIT_PURPOSE_GENERAL = "GENERAL"
-    DEFAULT_LATENCY_URL = "https://httpbin.org/get"
-    DEFAULT_THROUGHPUT_URL = "https://httpbin.org/bytes/102400"
-    DEFAULT_MEASURE_TIMEOUT = 30
-
     def __init__(
         self,
-        control_port: int = DEFAULT_CONTROL_PORT,
-        socks_port: int = DEFAULT_SOCKS_PORT,
+        control_port: int = ClientBase.DEFAULT_CONTROL_PORT,
+        socks_port: int = ClientBase.DEFAULT_SOCKS_PORT,
         password: str | None = None,
-        rotate_delay: float = DEFAULT_ROTATE_DELAY,
+        rotate_delay: float = ClientBase.DEFAULT_ROTATE_DELAY,
         rotate_headers: bool = False,
         rate_limit: float | None = None,
         control_backend: str = "native",
@@ -108,28 +88,18 @@ class TorClient:
                 the ``[impersonate]`` extra. Responses are then
                 ``curl_cffi`` responses with the same core attributes.
         """
-        if impersonate and rotate_headers:
-            raise ValueError(
-                "rotate_headers and impersonate conflict: impersonate already "
-                "sends the headers of the browser it imitates"
-            )
-        self.control_port = control_port
-        self.socks_port = socks_port
-        self.password = password
-        self.rotate_delay = rotate_delay
+        super().__init__(
+            control_port=control_port,
+            socks_port=socks_port,
+            password=password,
+            rotate_delay=rotate_delay,
+            rotate_headers=rotate_headers,
+            rate_limit=rate_limit,
+            verify=verify,
+            impersonate=impersonate,
+        )
         self.control_backend = check_backend(control_backend)
-        self.verify = verify
-        self.impersonate = impersonate
         self._session: httpx.Client | None = None
-        self._newnym_at: float | None = None
-
-        self._header_rotator: HeaderRotator | None = None
-        if rotate_headers:
-            self._header_rotator = HeaderRotator()
-
-        self._rate_limiter: RateLimiter | None = None
-        if rate_limit is not None:
-            self._rate_limiter = RateLimiter(min_interval=rate_limit)
 
     def __enter__(self) -> Self:
         """Context manager entry - verifies Tor is ready."""
@@ -142,6 +112,16 @@ class TorClient:
 
     def __exit__(self, *exc_info: object) -> None:
         """Context manager exit - cleanup."""
+        self.close()
+
+    def close(self) -> None:
+        """
+        Close the HTTP session opened by ``with``; safe to call more than once.
+
+        Leaving the ``with`` block calls it. Use it directly when the client's
+        lifetime does not fit a block (it was entered with ``__enter__``, or it
+        is managed by an ``ExitStack``).
+        """
         if self._session:
             self._session.close()
             self._session = None
@@ -203,14 +183,10 @@ class TorClient:
 
     def _await_newnym_slot(self) -> None:
         """Sleep until Tor will act on another NEWNYM from this client."""
-        now = time.monotonic()
-        send_at = now
-        if self._newnym_at is not None:
-            send_at = max(now, self._newnym_at + self.NEWNYM_INTERVAL)
-        self._newnym_at = send_at
-        if send_at > now:
-            logger.debug("Waiting %.1fs for Tor's NEWNYM interval", send_at - now)
-            time.sleep(send_at - now)
+        wait = self._newnym_wait()
+        if wait > 0:
+            logger.debug("Waiting %.1fs for Tor's NEWNYM interval", wait)
+            time.sleep(wait)
 
     def _renew_session(self) -> None:
         """Replace the shared HTTP session, dropping its connections and cookies."""
@@ -314,10 +290,7 @@ class TorClient:
                 current_ip,
             )
 
-        raise TorSessionError(
-            f"IP did not change after {max_attempts} rotation attempts "
-            f"(still {previous_ip})"
-        )
+        raise self._ip_unchanged(max_attempts, previous_ip)
 
     @contextmanager
     def rotated_session(self) -> Iterator[Self]:
@@ -374,26 +347,7 @@ class TorClient:
                 circuit exists.
             TorConnectionError: If unable to connect to the Tor controller.
         """
-        circuits = self.list_circuits()
-
-        if circuit_id is not None:
-            for circuit in circuits:
-                if circuit.id == circuit_id:
-                    return circuit
-            raise TorSessionError(f"Circuit '{circuit_id}' not found")
-
-        candidates = [
-            c
-            for c in circuits
-            if c.status == self.CIRCUIT_STATUS_BUILT
-            and c.purpose == self.CIRCUIT_PURPOSE_GENERAL
-        ]
-        if not candidates:
-            raise TorSessionError("No active (BUILT/GENERAL) circuit found")
-
-        # Most recently created wins; fall back to id order if 'created' is None.
-        candidates.sort(key=lambda c: (c.created or "", c.id))
-        return candidates[-1]
+        return self._select_circuit(self.list_circuits(), circuit_id)
 
     def get_exit_country(self, circuit_id: str | None = None) -> str | None:
         """
@@ -532,13 +486,12 @@ class TorClient:
             TorConnectionError: If unable to connect to the Tor controller.
             ControlReplyError: If Tor rejects the constraint.
         """
-        exit_nodes = format_exit_nodes(countries=countries, fingerprints=fingerprints)
+        options = self._exit_options(countries, fingerprints, strict)
         with self._control() as controller:
-            # One command: ExitNodes never applies without its StrictNodes.
-            controller.set_options(
-                {"ExitNodes": exit_nodes, "StrictNodes": "1" if strict else "0"}
-            )
-        logger.info("Exit nodes constrained to: %s (strict=%s)", exit_nodes, strict)
+            controller.set_options(options)
+        logger.info(
+            "Exit nodes constrained to: %s (strict=%s)", options["ExitNodes"], strict
+        )
 
     def reset_exit_nodes(self) -> None:
         """
@@ -601,10 +554,7 @@ class TorClient:
         try:
             return self.get_ip()
         except IPFetchError as e:
-            raise TorSessionError(
-                "Could not establish a working circuit with the requested exit "
-                f"constraints (the country may have no usable exit nodes): {e}"
-            ) from e
+            raise self._no_working_circuit(e) from e
 
     @contextmanager
     def pinned_exit(
@@ -664,25 +614,18 @@ class TorClient:
                 error...), with or without ``impersonate``.
             ValueError: If ``kwargs`` try to override the proxy.
         """
-        reject_proxy_overrides(kwargs, "TorClient.request")
+        kwargs, host, wait = self._prepare_request(url, kwargs, "TorClient.request")
+        if wait > 0:
+            logger.debug("Pacing %s: sleeping %.2fs", host, wait)
+            time.sleep(wait)
 
-        if self._header_rotator is not None and "headers" not in kwargs:
-            kwargs["headers"] = self._header_rotator.next()
-
-        host = ""
-        if self._rate_limiter is not None:
-            host = urlparse(url).hostname or ""
-            self._rate_limiter.acquire(host)
-
-        kwargs = adapt_request_kwargs(kwargs, self.impersonate)
         session = self._session or self._create_session()
         try:
             with httpx_errors(self.impersonate):
                 response = session.request(
                     method, url, timeout=timeout or self.IP_CHECK_TIMEOUT, **kwargs
                 )
-            if self._rate_limiter is not None:
-                self._rate_limiter.record(host, response.status_code)
+            self._record_response(host, response)
             return response
         finally:
             if not self._session:
@@ -731,11 +674,7 @@ class TorClient:
                 logger.info("Response blocked (%s); rotating exit and retrying", reason)
                 self.rotate()
 
-        raise BlockedResponseError(
-            f"Still blocked after {max_rotations} rotation(s): {reason}",
-            reason=reason,
-            response=response,
-        )
+        raise self._still_blocked(max_rotations, reason, response)
 
     def is_exit_blocklisted(self, url: str) -> str | None:
         """
@@ -764,27 +703,6 @@ class TorClient:
         from .pool import CircuitPool
 
         return CircuitPool(self, size=size)
-
-    @property
-    def proxy_url(self) -> str:
-        """
-        The ``socks5h://`` URL of Tor's SOCKS port (DNS resolved by Tor).
-
-        Example:
-            >>> client = TorClient()
-            >>> httpx.get(url, proxy=client.proxy_url)
-        """
-        return proxy_url(self.socks_port)
-
-    @property
-    def proxies(self) -> dict[str, str]:
-        """
-        Proxy mapping in the shape ``requests`` expects.
-
-        Example:
-            >>> requests.get(url, proxies=client.proxies)  # needs requests[socks]
-        """
-        return proxies_dict(self.proxy_url)
 
 
 def rotate_and_get_ip(

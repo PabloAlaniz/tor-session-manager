@@ -116,9 +116,11 @@ def test_request_does_not_override_explicit_headers():
 def test_request_paces_and_records(monkeypatch):
     client = TorClient(rate_limit=1.0)
     client._session = _RecordingSession(status=429)
-    calls = {"acquire": [], "record": []}
+    calls = {"reserve": [], "record": []}
     monkeypatch.setattr(
-        client._rate_limiter, "acquire", lambda host: calls["acquire"].append(host)
+        client._rate_limiter,
+        "reserve",
+        lambda host: calls["reserve"].append(host) or 0.0,
     )
     monkeypatch.setattr(
         client._rate_limiter,
@@ -126,7 +128,7 @@ def test_request_paces_and_records(monkeypatch):
         lambda host, status: calls["record"].append((host, status)),
     )
     client.request("http://example.com/path")
-    assert calls["acquire"] == ["example.com"]
+    assert calls["reserve"] == ["example.com"]
     assert calls["record"] == [("example.com", 429)]
 
 

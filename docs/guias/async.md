@@ -17,9 +17,9 @@ async def main():
         ok = [r for r in responses if r is not None]
         print(f"{len(ok)}/{len(urls)} OK")
 
-        # También async: rotate(), request_with_retry(), benchmark(),
-        # set_exit_country(), new_circuit()
+        # El resto de la API es la del cliente sync, con await
         await client.rotate()
+        print(await client.get_exit_country())
 
 
 asyncio.run(main())
@@ -27,9 +27,28 @@ asyncio.run(main())
 
 Los requests van por un `httpx.AsyncClient` ruteado por Tor y devuelven `httpx.Response`, igual que
 el cliente sync. El control (rotate, selección de exit) usa el cliente de control asyncio propio,
-sin hilos. Cada URL que falla en `gather_requests` queda como `None` en su posición, sin cortar el
-lote.
+sin hilos.
 
-`TorClientAsync` cubre el núcleo del cliente sync, no toda su API: la introspección de circuitos,
-el pool, `rotate_headers`, `rate_limit` y `wait_for_new_ip()` existen solo en `TorClient`. Además
-hay que usarlo siempre con `async with`.
+## URLs que fallan
+
+Cada URL que falla en `gather_requests` queda como `None` en su posición, sin cortar el lote. Para
+saber por qué falló, pasá `return_exceptions=True`: en esa posición queda la excepción.
+
+```python
+results = await client.gather_requests(urls, return_exceptions=True)
+for url, result in zip(urls, results):
+    if isinstance(result, Exception):
+        print(f"{url}: {result!r}")
+```
+
+## Diferencias con el cliente sync
+
+`TorClientAsync` tiene los mismos métodos que `TorClient`, con `await`: rotación,
+`wait_for_new_ip()`, selección de exit (`set_exit_nodes()`, `pinned_exit()`, `new_circuit()`),
+introspección de circuitos, medición, `request_with_retry()`, y las opciones `rotate_headers` y
+`rate_limit`.
+
+Solo el cliente sync tiene el [pool de circuitos](./pool) y el backend de control `stem`.
+
+Hay que usarlo con `async with`: fuera del bloque no hay sesión HTTP. Si el ciclo de vida del
+cliente no entra en un bloque, cerralo con `await client.aclose()`.

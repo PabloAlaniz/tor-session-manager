@@ -35,11 +35,24 @@ def _torrc(config: Mapping[str, str | list[str]], take_ownership: bool) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _pump(stream: IO[str], lines: "queue.Queue[str | None]") -> None:
-    """Forward Tor's stdout; keep draining after bootstrap so Tor never blocks."""
-    for line in stream:
-        lines.put(line.rstrip("\n"))
+def _pump(
+    stream: IO[str], lines: "queue.Queue[str | None]", done: threading.Event
+) -> None:
+    """Forward Tor's stdout until ``done``; then only drain it so Tor never blocks."""
+    with stream:
+        for line in stream:
+            if not done.is_set():
+                lines.put(line.rstrip("\n"))
     lines.put(None)
+
+
+def _stop(process: "subprocess.Popen[str]") -> None:
+    """Kill a Tor that will not be handed to the caller, and reap it."""
+    process.kill()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:  # pragma: no cover - kill is not ignorable
+        pass
 
 
 def launch_tor(
@@ -80,33 +93,41 @@ def launch_tor(
             raise TorLaunchError(f"Cannot start {tor_cmd!r}: {error}") from error
         assert process.stdout is not None
         lines: queue.Queue[str | None] = queue.Queue()
+        bootstrapped = threading.Event()
         threading.Thread(
-            target=_pump, args=(process.stdout, lines), daemon=True
+            target=_pump, args=(process.stdout, lines, bootstrapped), daemon=True
         ).start()
 
         deadline = time.monotonic() + timeout
         problems: list[str] = []
-        while True:
-            remaining = deadline - time.monotonic()
-            try:
-                line = lines.get(timeout=max(remaining, 0))
-            except queue.Empty:
-                process.kill()
-                raise TorLaunchError(
-                    f"Tor did not bootstrap within {timeout}s"
-                ) from None
-            if line is None:
-                process.wait()
-                detail = "; ".join(problems[-3:]) or "no error output"
-                raise TorLaunchError(
-                    f"Tor exited with code {process.returncode} before "
-                    f"bootstrapping: {detail}"
-                )
-            logger.debug("tor: %s", line)
-            if "[err]" in line or "[warn]" in line:
-                problems.append(line.split("]", 1)[-1].strip())
-            if _BOOTSTRAPPED in line:
-                return process
+        try:
+            while True:
+                remaining = deadline - time.monotonic()
+                try:
+                    line = lines.get(timeout=max(remaining, 0))
+                except queue.Empty:
+                    raise TorLaunchError(
+                        f"Tor did not bootstrap within {timeout}s"
+                    ) from None
+                if line is None:
+                    process.wait()
+                    detail = "; ".join(problems[-3:]) or "no error output"
+                    raise TorLaunchError(
+                        f"Tor exited with code {process.returncode} before "
+                        f"bootstrapping: {detail}"
+                    )
+                logger.debug("tor: %s", line)
+                if "[err]" in line or "[warn]" in line:
+                    problems.append(line.split("]", 1)[-1].strip())
+                if _BOOTSTRAPPED in line:
+                    bootstrapped.set()
+                    return process
+        except BaseException:
+            # Nobody gets the process on this path (timeout, early exit, an
+            # interrupt while waiting), so it must not outlive the call.
+            bootstrapped.set()
+            _stop(process)
+            raise
     finally:
         try:
             os.unlink(torrc_path)
