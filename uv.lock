@@ -834,7 +834,7 @@ sdist = { url = "https://files.pythonhosted.org/packages/94/c6/b2258155546f96674
 
 [[package]]
 name = "tor-session-manager"
-version = "2.0.0"
+version = "2.1.0"
 source = { editable = "." }
 dependencies = [
     { name = "httpx", extra = ["socks"] },
