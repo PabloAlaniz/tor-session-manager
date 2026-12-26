@@ -171,7 +171,14 @@ def test_common_options_before_or_after_command(
     argv = [command] + options if after_command else options + [command]
     assert cli.main(argv) == 0
     json.loads(capsys.readouterr().out)
-    assert received == {"control_port": 9151, "socks_port": 9150, "password": "test"}
+    assert received == {
+        "control_port": 9151,
+        "socks_port": 9150,
+        "password": "test",
+        "control_host": "127.0.0.1",
+        "socks_host": "127.0.0.1",
+        "control_socket": None,
+    }
 
 
 def test_common_options_can_straddle_command(monkeypatch, capsys):
@@ -184,11 +191,33 @@ def test_common_options_can_straddle_command(monkeypatch, capsys):
 
     monkeypatch.setattr(cli, "TorClient", _ConfiguredClient)
     assert (
-        cli.main(["--json", "--control-port", "9151", "status", "--socks-port", "9150"])
+        cli.main(
+            [
+                "--json",
+                "--control-port",
+                "9151",
+                "--control-host",
+                "tor.internal",
+                "status",
+                "--socks-port",
+                "9150",
+                "--socks-host",
+                "10.0.0.5",
+                "--control-socket",
+                "/run/tor/control",
+            ]
+        )
         == 0
     )
     assert json.loads(capsys.readouterr().out)["ready"] is True
-    assert received == {"control_port": 9151, "socks_port": 9150, "password": None}
+    assert received == {
+        "control_port": 9151,
+        "socks_port": 9150,
+        "password": None,
+        "control_host": "tor.internal",
+        "socks_host": "10.0.0.5",
+        "control_socket": "/run/tor/control",
+    }
 
 
 @pytest.mark.parametrize("argv", [["--version"], ["status", "--version"]])

@@ -39,9 +39,16 @@ def error_message(error: BaseException, password: str | None = None) -> str:
 
 def _check_controller(client: "TorClient", checks: dict[str, Check]) -> None:
     try:
-        controller = Controller.from_port(
-            port=client.control_port, timeout=DIAGNOSTIC_TIMEOUT
-        )
+        if client.control_socket is not None:
+            controller = Controller.from_socket(
+                client.control_socket, timeout=DIAGNOSTIC_TIMEOUT
+            )
+        else:
+            controller = Controller.from_port(
+                address=client.control_host,
+                port=client.control_port,
+                timeout=DIAGNOSTIC_TIMEOUT,
+            )
     except Exception as error:
         checks["controller"] = _check("failed", error_message(error, client.password))
         return
@@ -87,10 +94,10 @@ def _check_controller(client: "TorClient", checks: dict[str, Check]) -> None:
             pass
 
 
-def _check_socks(port: int) -> Check:
+def _check_socks(port: int, host: str = "127.0.0.1") -> Check:
     try:
         with socket.create_connection(
-            ("127.0.0.1", port), timeout=DIAGNOSTIC_TIMEOUT
+            (host, port), timeout=DIAGNOSTIC_TIMEOUT
         ) as connection:
             connection.sendall(b"\x05\x01\x00")
             reply = b""
@@ -124,7 +131,7 @@ def collect_diagnostics(client: "TorClient") -> dict[str, Any]:
         "connectivity": _check("not_checked"),
     }
     _check_controller(client, checks)
-    checks["socks"] = _check_socks(client.socks_port)
+    checks["socks"] = _check_socks(client.socks_port, client.socks_host)
 
     ip = None
     progress = checks["bootstrap"].get("progress")

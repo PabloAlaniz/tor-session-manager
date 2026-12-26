@@ -173,6 +173,23 @@ class RelayStatus:
     or_port: int
 
 
+@dataclass(slots=True)
+class StreamStatus:
+    """A stream from ``GETINFO stream-status``: which circuit carries it."""
+
+    id: str
+    status: str
+    circ_id: str
+    target: str
+
+
+def parse_stream_line(line: str) -> StreamStatus:
+    parts = line.split()
+    if len(parts) < 4:
+        raise ControlSocketError(f"Malformed stream-status line: {line!r}")
+    return StreamStatus(id=parts[0], status=parts[1], circ_id=parts[2], target=parts[3])
+
+
 def _parse_hop(token: str) -> tuple[str, str | None]:
     token = token.removeprefix("$")
     for sep in ("~", "="):
@@ -345,6 +362,25 @@ def reset_conf(*keys: str) -> Generator[str, Reply, None]:
         raise ValueError("reset_conf needs at least one key")
     command = "RESETCONF " + " ".join(_keyword(k) for k in keys)
     expect_ok((yield command), command)
+
+
+def get_conf(key: str) -> Generator[str, Reply, list[str]]:
+    """The values an option is set to; an empty list when it is at its default."""
+    key = _keyword(key)
+    command = f"GETCONF {key}"
+    reply = expect_ok((yield command), command)
+    values: list[str] = []
+    for line in reply.lines:
+        name, found, value = line.text.partition("=")
+        # An option at its default comes back bare or with an empty value.
+        if found and value and name.lower() == key.lower():
+            values.append(unquote(value) if value.startswith('"') else value)
+    return values
+
+
+def get_streams() -> Generator[str, Reply, list[StreamStatus]]:
+    text = yield from get_info("stream-status")
+    return [parse_stream_line(line) for line in text.splitlines() if line.strip()]
 
 
 def get_circuits() -> Generator[str, Reply, list[CircuitStatus]]:

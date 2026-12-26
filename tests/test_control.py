@@ -416,7 +416,14 @@ def test_tor_client_lists_circuits_with_exit_country(fake_tor):
 
 def test_diagnostics_against_fake_tor(fake_tor):
     tor = fake_tor(methods=["HASHEDPASSWORD"], password="right")
-    client = Mock(control_port=tor.port, socks_port=1, password="wrong")
+    client = Mock(
+        control_port=tor.port,
+        socks_port=1,
+        password="wrong",
+        control_host="127.0.0.1",
+        socks_host="127.0.0.1",
+        control_socket=None,
+    )
     result = diagnostics.collect_diagnostics(client)
     assert result["checks"]["controller"]["status"] == "ok"
     assert result["checks"]["authentication"]["status"] == "failed"

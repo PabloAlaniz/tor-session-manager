@@ -26,6 +26,7 @@ from .circuits import CircuitInfo, parse_circuit_async
 from .control import AsyncController, open_async_controller
 from .exceptions import (
     ControlAuthError,
+    ControllerError,
     IPFetchError,
     TorConnectionError,
     TorNotReadyError,
@@ -68,6 +69,9 @@ class TorClientAsync(ClientBase):
         rate_limit: float | None = None,
         verify: Verify = True,
         impersonate: str | None = None,
+        control_host: str = "127.0.0.1",
+        socks_host: str = "127.0.0.1",
+        control_socket: str | None = None,
     ) -> None:
         """
         Args:
@@ -84,6 +88,13 @@ class TorClientAsync(ClientBase):
                 an ``ssl.SSLContext``.
             impersonate: Browser to imitate at the TLS/HTTP2 level via
                 curl_cffi; needs the ``[impersonate]`` extra.
+            control_host: Host of the control port (default: localhost). The
+                control connection is not encrypted: on another machine, the
+                password and every command cross the network in the clear.
+            socks_host: Host of the SOCKS port (default: localhost). Traffic
+                to a remote SOCKS port is not protected until it reaches Tor.
+            control_socket: Path of Tor's control Unix socket
+                (``ControlSocket``); used instead of the control host and port.
         """
         super().__init__(
             control_port=control_port,
@@ -94,6 +105,9 @@ class TorClientAsync(ClientBase):
             rate_limit=rate_limit,
             verify=verify,
             impersonate=impersonate,
+            control_host=control_host,
+            socks_host=socks_host,
+            control_socket=control_socket,
         )
         self.max_concurrency = max_concurrency
         self._session: httpx.AsyncClient | None = None
@@ -173,7 +187,12 @@ class TorClientAsync(ClientBase):
 
     async def _controller(self) -> AsyncController:
         try:
-            return await open_async_controller(self.control_port, self.password)
+            return await open_async_controller(
+                self.control_port,
+                self.password,
+                address=self.control_host,
+                socket_path=self.control_socket,
+            )
         except TorSessionError:
             raise
         except Exception as e:
@@ -299,9 +318,18 @@ class TorClientAsync(ClientBase):
         """
         Pin the exit for the duration of an ``async with`` block, then clear it.
 
-        Applies the constraint, rotates to a matching circuit, yields, and
-        always resets the exit constraint on exit.
+        Applies the constraint, rotates to a matching circuit, yields, and on
+        exit always puts back the exit constraint Tor had before the block.
         """
+        previous: dict[str, list[str]] | None = None
+        try:
+            async with await self._controller() as controller:
+                previous = {
+                    key: await controller.get_conf(key)
+                    for key in ("ExitNodes", "StrictNodes")
+                }
+        except ControllerError as e:
+            logger.debug("Could not read the current exit constraint: %s", e)
         await self.set_exit_nodes(
             countries=countries, fingerprints=fingerprints, strict=strict
         )
@@ -309,7 +337,11 @@ class TorClientAsync(ClientBase):
             await self.rotate()
             yield self
         finally:
-            await self.reset_exit_nodes()
+            if previous is None:
+                await self.reset_exit_nodes()
+            else:
+                async with await self._controller() as controller:
+                    await controller.set_options(previous)
 
     async def wait_for_new_ip(
         self,
@@ -341,24 +373,36 @@ class TorClientAsync(ClientBase):
 
     async def list_circuits(self) -> list[CircuitInfo]:
         """List all Tor circuits currently known to the controller."""
+        return (await self._circuits())[0]
+
+    async def _circuits(self) -> tuple[list[CircuitInfo], str | None]:
+        """Every circuit, and the id of the one carrying traffic if known."""
         async with await self._controller() as controller:
-            return [
+            circuits = [
                 await parse_circuit_async(controller, circuit)
                 for circuit in await controller.get_circuits()
             ]
+            try:
+                in_use = self._stream_circuit_id(await controller.get_streams())
+            except ControllerError as e:
+                logger.debug("Could not list streams: %s", e)
+                in_use = None
+            return circuits, in_use
 
     async def get_circuit_info(self, circuit_id: str | None = None) -> CircuitInfo:
         """
         Get details for a specific circuit, or the active one.
 
-        With ``circuit_id`` None, the most recently created circuit that is
-        BUILT and of GENERAL purpose is returned.
+        With ``circuit_id`` None, the circuit carrying the newest open stream
+        is returned when Tor reports one; otherwise the most recently created
+        circuit that is BUILT and of GENERAL purpose.
 
         Raises:
             TorSessionError: If the circuit id is not found, or no active
                 circuit exists.
         """
-        return self._select_circuit(await self.list_circuits(), circuit_id)
+        circuits, in_use = await self._circuits()
+        return self._select_circuit(circuits, circuit_id, in_use)
 
     async def get_exit_country(self, circuit_id: str | None = None) -> str | None:
         """ISO country code of a circuit's exit relay, or None if unresolved."""

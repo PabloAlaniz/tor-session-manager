@@ -9,7 +9,7 @@ with TorClient() as client:
     nueva_ip = client.new_circuit(exit_country="de")
     print(f"Saliendo por Alemania: {nueva_ip} ({client.get_exit_country()})")
 
-    # Pinear el exit solo para un bloque; se limpia automáticamente al salir
+    # Pinear el exit solo para un bloque; al salir vuelve la restricción anterior
     with client.pinned_exit(countries=["nl"]):
         client.request(url)  # sale por Países Bajos
 
@@ -21,4 +21,5 @@ with TorClient() as client:
 > cumplan la restricción. Si el país no tiene exits usables, no puede armar circuito;
 > `new_circuit(verify=True)` (default) lo detecta y levanta `TorSessionError` con un mensaje claro en
 > vez de colgarse. La restricción persiste a nivel del proceso Tor hasta que la limpiás con
-> `reset_exit_nodes()` (o usás `pinned_exit`, que lo hace por vos).
+> `reset_exit_nodes()` (o usás `pinned_exit`, que al salir repone lo que había antes del bloque:
+> ninguna restricción, o el `ExitNodes` que Tor ya tenía configurado).

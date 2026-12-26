@@ -38,8 +38,22 @@ def test_detect_block_challenge_body():
 
 
 def test_detect_block_captcha_marker():
-    resp = _Resp(200, text='<div class="g-recaptcha"></div>')
+    resp = _Resp(403, text='<div class="g-recaptcha"></div>')
     assert detect_block(resp) == "challenge:g-recaptcha"
+
+
+def test_a_captcha_widget_on_a_successful_page_is_not_a_block():
+    # A login or contact form embeds the widget on a page that loaded fine.
+    for widget in ('<div class="g-recaptcha">', '<div class="h-captcha">'):
+        assert detect_block(_Resp(200, text=widget)) is None
+    # Asking for the marker explicitly still finds it.
+    resp = _Resp(200, text='<div class="g-recaptcha">')
+    assert detect_block(resp, markers=("g-recaptcha",)) == "challenge:g-recaptcha"
+
+
+def test_cloudflare_labels_its_challenges():
+    resp = _Resp(200, headers={"cf-mitigated": "challenge"}, text="<html></html>")
+    assert detect_block(resp) == "cloudflare_challenge"
 
 
 def test_detect_block_custom_statuses():

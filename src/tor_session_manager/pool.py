@@ -22,7 +22,7 @@ import httpx
 
 from .ip_checkers import fetch_ip_with_fallback
 from .quality import CircuitHealth, measure_latency, measure_throughput
-from .transport import make_client, proxies_dict, proxy_url
+from .transport import SOCKS_HOST, make_client, proxies_dict, proxy_url
 
 if TYPE_CHECKING:
     from .client import TorClient
@@ -101,6 +101,7 @@ class CircuitPool:
             self.client.socks_port,
             username=f"{name}-{self._isolation}",
             password=secrets.token_hex(16),
+            host=getattr(self.client, "socks_host", SOCKS_HOST),
         )
         session = make_client(
             url,

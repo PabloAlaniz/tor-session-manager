@@ -59,7 +59,10 @@ Esos servicios ven la IP del exit, no la tuya. Los del benchmark se pueden reemp
 
 Quien puede autenticarse en el puerto de control puede reconfigurar Tor. La librería asume que:
 
-- escucha solo en `127.0.0.1` y pide autenticación (ver [Configurar Tor](./configurar-tor.md));
+- escucha solo en `127.0.0.1` o en un socket Unix, y pide autenticación (ver
+  [Configurar Tor](./configurar-tor.md)). Con `control_host` o `socks_host` apuntando a otra
+  máquina, el password, los comandos y el tráfico hasta Tor viajan sin cifrar por esa red: quien
+  pueda leerla ve a qué te conectás, y quien pueda modificarla puede controlar tu Tor;
 - lo que escucha en ese puerto es realmente tu Tor. Si otro proceso local ocupa el puerto, la
   autenticación por cookie no le entrega la clave, pero un **password sí viaja** en el comando de
   autenticación. Preferí cookie.

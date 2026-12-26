@@ -111,10 +111,30 @@ client = TorClient(
 
 Tienen que coincidir con `ControlPort` y `SocksPort` del `torrc`.
 
+## Tor en otro host o por socket Unix
+
+Por defecto `TorClient` se conecta a `127.0.0.1`. Se puede cambiar:
+
+```python
+# Tor en otra máquina o en otro contenedor de la misma red
+client = TorClient(control_host="tor", socks_host="tor", password="...")
+
+# Puerto de control por socket Unix (torrc: ControlSocket /run/tor/control)
+client = TorClient(control_socket="/run/tor/control")
+```
+
+- **Las dos conexiones van sin cifrar.** Contra otro host, el password del puerto de control, los
+  comandos y tu tráfico hasta Tor cruzan la red en claro. Usalo solo en una red que controlás (la red
+  interna de Docker Compose, una VPN), nunca por internet.
+- **La cookie se lee del disco local.** Con Tor en otra máquina no hay archivo de cookie que leer:
+  usá password.
+- **El socket Unix es solo para el puerto de control.** El tráfico sigue yendo al puerto SOCKS.
+  Los permisos del archivo del socket deciden quién puede controlar Tor.
+
 ## Tor en un contenedor
 
-`TorClient` se conecta siempre a `127.0.0.1`. Si Tor corre en Docker, publicá los dos puertos solo
-en la interfaz local y usá password, porque el archivo de cookie queda dentro del contenedor:
+Si Tor corre en Docker y tu código afuera, publicá los dos puertos solo en la interfaz local y usá
+password, porque el archivo de cookie queda dentro del contenedor:
 
 ```bash
 docker run -p 127.0.0.1:9050:9050 -p 127.0.0.1:9051:9051 ...

@@ -2,6 +2,7 @@
 
 import hashlib
 import hmac
+import re
 import secrets
 import socket
 import threading
@@ -39,6 +40,7 @@ class FakeTor:
         self.tamper_server_hash = False
         self.raw_reply: bytes | None = None
         self.conf_error: str | None = None
+        self.conf: dict[str, list[str]] = {}
         self.delays: dict[str, float] = {}
         self.challenge_reply: str | None = None
         self._server = socket.socket()
@@ -125,7 +127,24 @@ class FakeTor:
         if verb in {"SETCONF", "RESETCONF"}:
             if self.conf_error:
                 return f"552 {self.conf_error}\r\n"
+            settings: dict[str, list[str]] = {}
+            for key, value in re.findall(r'(\w+)(?:="((?:[^"\\]|\\.)*)")?', arg):
+                settings.setdefault(key, [])
+                if f'{key}="' in arg and verb == "SETCONF":
+                    settings[key].append(value)
+            for key, values in settings.items():
+                if values:
+                    self.conf[key] = values
+                else:
+                    self.conf.pop(key, None)
             return "250 OK\r\n"
+        if verb == "GETCONF":
+            values = self.conf.get(arg, [])
+            if not values:
+                return f"250 {arg}\r\n"
+            lines = [f"250-{arg}={value}" for value in values]
+            lines[-1] = lines[-1].replace("250-", "250 ", 1)
+            return "\r\n".join(lines) + "\r\n"
         return f'510 Unrecognized command "{verb}"\r\n'
 
     def _accepts(self, arg, state):
