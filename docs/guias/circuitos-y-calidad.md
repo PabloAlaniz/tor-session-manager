@@ -6,7 +6,7 @@ Podés ver qué relays componen tus circuitos y por qué país salís:
 
 ```python
 with TorClient() as client:
-    info = client.get_circuit_info()  # circuito activo (BUILT/GENERAL más reciente)
+    info = client.get_circuit_info()  # circuito activo
     print(f"Circuito {info.id} · estado {info.status}")
     for hop in info.path:
         print(f"  {hop.nickname or hop.fingerprint} ({hop.country or '??'})")
@@ -18,6 +18,15 @@ with TorClient() as client:
     print(f"Circuitos activos: {len(client.list_circuits())}")
     print(f"País de salida: {client.get_exit_country()}")
 ```
+
+**Cuál es el circuito activo.** Tor no tiene un único circuito "actual": elige uno por conexión.
+`get_circuit_info()` sin argumentos devuelve el circuito que lleva el stream abierto más reciente
+según Tor. Un request hecho recién dentro del `with` deja su conexión abierta unos segundos, así que
+es el circuito por el que salió. Si no hay ningún stream abierto, devuelve una aproximación: el
+circuito `BUILT` de propósito `GENERAL` creado más recientemente.
+
+Los streams de otros programas que usen el mismo Tor también cuentan, y con un
+[pool](./pool) cada carril va por su propio circuito.
 
 `CircuitInfo` expone `id`, `status`, `purpose`, `path` (lista de `RelayInfo`), `build_flags`,
 `created`, y las propiedades `exit_relay` y `exit_country`. `RelayInfo` tiene `fingerprint`,

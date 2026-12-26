@@ -11,6 +11,9 @@ TorClient(
     control_backend: str = "native",  # "native" o "stem" (requiere el extra [stem])
     verify = True,               # Verificación TLS: True, ruta a un CA bundle o ssl.SSLContext
     impersonate: str = None,     # "chrome", "firefox", "safari"... (extra [impersonate])
+    control_host: str = "127.0.0.1",  # Host del puerto de control
+    socks_host: str = "127.0.0.1",    # Host del puerto SOCKS
+    control_socket: str = None,  # Socket Unix de control; reemplaza a control_host y control_port
 )
 ```
 
@@ -30,7 +33,7 @@ TorClient(
 | `get_ip()` | Obtener IP pública actual a través de Tor (con fallback entre varios servicios) |
 | `wait_for_new_ip(previous_ip=None, max_attempts=5)` | Rotar hasta que la IP de salida realmente cambie |
 | `list_circuits()` | Listar todos los circuitos Tor activos (`CircuitInfo`) |
-| `get_circuit_info(circuit_id=None)` | Detalle de un circuito, o del circuito activo (BUILT/GENERAL más reciente) |
+| `get_circuit_info(circuit_id=None)` | Detalle de un circuito, o del circuito activo (el que lleva el stream más reciente) |
 | `get_exit_country(circuit_id=None)` | Código de país ISO del nodo de salida del circuito |
 | `measure_latency(url=None, samples=3)` | Latencia (ms, mediana de N muestras) del circuito actual |
 | `measure_throughput(url=None)` | Ancho de banda de descarga (KB/s) del circuito actual |
@@ -39,7 +42,7 @@ TorClient(
 | `set_exit_nodes(countries=None, fingerprints=None, strict=True)` | Restringir exits por país y/o fingerprint |
 | `reset_exit_nodes()` | Limpiar cualquier restricción de exit |
 | `new_circuit(exit_country=None, exit_fingerprint=None, ...)` | Construir circuito nuevo con el exit elegido |
-| `pinned_exit(...)` | Context manager: fija el exit y lo limpia al salir |
+| `pinned_exit(...)` | Context manager: fija el exit y al salir repone la restricción que había antes |
 | `circuit_pool(size=3)` | Crear un `CircuitPool` de circuitos aislados ligado a este cliente |
 | `request(url, method="GET", ...)` | Hacer un request a través de Tor; devuelve un `httpx.Response` |
 | `request_with_retry(url, max_rotations=3, ...)` | Request que rota a un exit nuevo si detecta bloqueo |

@@ -12,7 +12,8 @@ tor-session status --json      # snapshot completo en JSON (para monitoreo)
 ```
 
 Flags comunes: `--control-port`, `--socks-port`, `--password`, `--password-file` y `--json` (salida
-machine-readable).
+machine-readable). Si Tor no escucha en `127.0.0.1`: `--control-host`, `--socks-host` y
+`--control-socket RUTA` (socket Unix de control, en vez de host y puerto).
 Se aceptan antes o después del subcomando: `tor-session --json status` y
 `tor-session status --json` son equivalentes. Los puertos deben estar entre 1 y 65535.
 Preferí autenticación por cookie. Si usás password, un valor pasado con `--password` puede ser

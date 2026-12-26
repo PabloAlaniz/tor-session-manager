@@ -66,6 +66,9 @@ class TorClient(ClientBase):
         control_backend: str = "native",
         verify: Verify = True,
         impersonate: str | None = None,
+        control_host: str = "127.0.0.1",
+        socks_host: str = "127.0.0.1",
+        control_socket: str | None = None,
     ) -> None:
         """
         Initialize the Tor client.
@@ -87,6 +90,13 @@ class TorClient(ClientBase):
                 ``"chrome"``, ``"firefox"``, ``"safari"``) via curl_cffi; needs
                 the ``[impersonate]`` extra. Responses are then
                 ``curl_cffi`` responses with the same core attributes.
+            control_host: Host of the control port (default: localhost). The
+                control connection is not encrypted: on another machine, the
+                password and every command cross the network in the clear.
+            socks_host: Host of the SOCKS port (default: localhost). Traffic
+                to a remote SOCKS port is not protected until it reaches Tor.
+            control_socket: Path of Tor's control Unix socket
+                (``ControlSocket``); used instead of the control host and port.
         """
         super().__init__(
             control_port=control_port,
@@ -97,6 +107,9 @@ class TorClient(ClientBase):
             rate_limit=rate_limit,
             verify=verify,
             impersonate=impersonate,
+            control_host=control_host,
+            socks_host=socks_host,
+            control_socket=control_socket,
         )
         self.control_backend = check_backend(control_backend)
         self._session: httpx.Client | None = None
@@ -136,7 +149,11 @@ class TorClient(ClientBase):
         """Get an authenticated Tor controller connection."""
         try:
             return open_controller(
-                self.control_port, self.password, backend=self.control_backend
+                self.control_port,
+                self.password,
+                backend=self.control_backend,
+                address=self.control_host,
+                socket_path=self.control_socket,
             )
         except TorSessionError:
             raise
@@ -322,19 +339,49 @@ class TorClient(ClientBase):
         Raises:
             TorConnectionError: If unable to connect to the Tor controller.
         """
+        return self._circuits()[0]
+
+    def _circuits(self) -> tuple[list[CircuitInfo], str | None]:
+        """Every circuit, and the id of the one carrying traffic if known."""
         with self._control() as controller:
-            return [
+            circuits = [
                 parse_circuit(controller, circuit)
                 for circuit in controller.get_circuits()
             ]
+            try:
+                in_use = self._stream_circuit_id(controller.get_streams())
+            except Exception as e:  # noqa: BLE001 - only refines the choice
+                logger.debug("Could not list streams: %s", e)
+                in_use = None
+            return circuits, in_use
+
+    def _exit_settings(self) -> dict[str, list[str]] | None:
+        """Tor's current exit constraint, or None if it cannot be read."""
+        try:
+            with self._control() as controller:
+                if self.control_backend == "stem":
+                    return {
+                        key: list(controller.get_conf(key, [], True))
+                        for key in ("ExitNodes", "StrictNodes")
+                    }
+                return {
+                    key: controller.get_conf(key)
+                    for key in ("ExitNodes", "StrictNodes")
+                }
+        except ControllerError as e:
+            logger.debug("Could not read the current exit constraint: %s", e)
+            return None
 
     def get_circuit_info(self, circuit_id: str | None = None) -> CircuitInfo:
         """
         Get details for a specific circuit, or the active one.
 
-        When ``circuit_id`` is None, the "active" circuit is chosen: the most
-        recently created circuit that is BUILT and of GENERAL purpose (the kind
-        used to carry regular application traffic).
+        When ``circuit_id`` is None, the "active" circuit is chosen: the one
+        carrying the newest open stream, when Tor reports one (a request made
+        moments ago keeps its connection, and so its stream, open). Otherwise
+        it is a best guess: the most recently created circuit that is BUILT
+        and of GENERAL purpose. Streams of other programs using the same Tor
+        count too.
 
         Args:
             circuit_id: The circuit id to inspect, or None for the active one.
@@ -347,7 +394,8 @@ class TorClient(ClientBase):
                 circuit exists.
             TorConnectionError: If unable to connect to the Tor controller.
         """
-        return self._select_circuit(self.list_circuits(), circuit_id)
+        circuits, in_use = self._circuits()
+        return self._select_circuit(circuits, circuit_id, in_use)
 
     def get_exit_country(self, circuit_id: str | None = None) -> str | None:
         """
@@ -566,9 +614,10 @@ class TorClient(ClientBase):
         """
         Context manager that pins the exit for its duration, then clears it.
 
-        Applies the constraint, rotates to a matching circuit, yields, and
-        always resets the exit constraint on exit — so it never leaks past the
-        block.
+        Applies the constraint, rotates to a matching circuit, yields, and on
+        exit always puts back the exit constraint Tor had before the block
+        (none, or the ``ExitNodes`` it was configured with) — so the pin never
+        leaks past the block.
 
         Example:
             >>> with client.pinned_exit(countries=["de"]):
@@ -577,6 +626,7 @@ class TorClient(ClientBase):
         Yields:
             The TorClient instance with a pinned exit.
         """
+        previous = self._exit_settings()
         self.set_exit_nodes(
             countries=countries, fingerprints=fingerprints, strict=strict
         )
@@ -584,7 +634,11 @@ class TorClient(ClientBase):
             self.rotate()
             yield self
         finally:
-            self.reset_exit_nodes()
+            if previous is None:
+                self.reset_exit_nodes()
+            else:
+                with self._control() as controller:
+                    controller.set_options(previous)
 
     def request(
         self,

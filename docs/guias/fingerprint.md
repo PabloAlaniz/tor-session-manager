@@ -19,6 +19,18 @@ with client:
     )  # espera ~1s; si el host devuelve 429, el ritmo se ensancha
 ```
 
+Los perfiles imitan versiones recientes de Chrome, Firefox y Safari. El `sec-ch-ua` de Chrome se
+calcula a partir de la versión con la misma regla que usa Chromium, así que siempre coincide con el
+`User-Agent`.
+
+Un navegador anuncia que acepta `br` y `zstd`, pero `httpx` solo los decodifica si están instalados
+`brotli` y `zstandard`. `HeaderRotator` anuncia en `Accept-Encoding` solo lo que tu instalación
+puede decodificar. Para anunciar lo mismo que el navegador:
+
+```bash
+pip install "httpx[brotli,zstd]"
+```
+
 También podés usar los componentes sueltos: `HeaderRotator` (round-robin sobre `BROWSER_PROFILES`,
 o `shuffle=True`) y `RateLimiter` (pacing por host con `acquire()`/`record()`).
 

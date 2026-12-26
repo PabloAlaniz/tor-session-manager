@@ -6,7 +6,8 @@ con una versión bloqueante y otra para asyncio.
 
 ## Conectarse
 
-`open_controller()` conecta al puerto de `127.0.0.1` y autentica:
+`open_controller()` conecta al puerto de `127.0.0.1` y autentica (con `address=` va a otro host, y
+con `socket_path=` a un socket Unix de control):
 
 ```python
 from tor_session_manager.control import open_controller
@@ -55,7 +56,9 @@ controller.close()
 | `set_conf(key, value)` | `SETCONF` de una opción; `value` puede ser una lista para opciones repetidas |
 | `set_options({...})` | `SETCONF` de varias opciones en un solo comando: se aplican todas o ninguna |
 | `reset_conf(*keys)` | `RESETCONF`: vuelve las opciones a su valor por defecto |
+| `get_conf(key)` | `GETCONF`: lista de valores de una opción; vacía si está en su valor por defecto |
 | `get_circuits()` | Lista de `CircuitStatus` (`id`, `status`, `path`, `purpose`, `build_flags`, `created`) |
+| `get_streams()` | Lista de `StreamStatus` (`id`, `status`, `circ_id`, `target`): qué circuito lleva cada conexión |
 | `get_network_status(fingerprint)` | `RelayStatus` del consenso (`fingerprint`, `nickname`, `address`, `or_port`) |
 | `is_alive()` / `close()` | Estado y cierre de la conexión |
 

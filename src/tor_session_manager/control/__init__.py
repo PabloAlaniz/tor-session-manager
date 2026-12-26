@@ -14,7 +14,7 @@ from typing import Any
 
 from ._async import AsyncController
 from ._process import launch_tor
-from ._protocol import CircuitStatus, RelayStatus
+from ._protocol import CircuitStatus, RelayStatus, StreamStatus
 from ._sync import DEFAULT_TIMEOUT, Controller
 
 BACKENDS = ("native", "stem")
@@ -26,6 +26,7 @@ __all__ = [
     "CircuitStatus",
     "Controller",
     "RelayStatus",
+    "StreamStatus",
     "launch_tor",
     "open_controller",
     "open_async_controller",
@@ -56,14 +57,23 @@ def open_controller(
     password: str | None = None,
     backend: str = "native",
     timeout: float | None = DEFAULT_TIMEOUT,
+    address: str = "127.0.0.1",
+    socket_path: str | None = None,
 ) -> Any:
-    """Connect to ``port`` on localhost and authenticate; returns a controller."""
+    """Connect to a control port and authenticate; returns a controller.
+
+    The connection goes to ``address:port`` (localhost by default), or to the
+    Unix socket at ``socket_path`` when one is given.
+    """
     if backend not in BACKENDS:
         check_backend(backend)
     if backend == "stem":
         from stem.control import Controller as StemController
 
-        stem_controller = StemController.from_port(port=port)
+        if socket_path is not None:
+            stem_controller = StemController.from_socket_file(path=socket_path)
+        else:
+            stem_controller = StemController.from_port(address=address, port=port)
         try:
             if password is not None:
                 stem_controller.authenticate(password=password)
@@ -74,7 +84,10 @@ def open_controller(
             raise
         return stem_controller
 
-    controller = Controller.from_port(port=port, timeout=timeout)
+    if socket_path is not None:
+        controller = Controller.from_socket(socket_path, timeout=timeout)
+    else:
+        controller = Controller.from_port(address=address, port=port, timeout=timeout)
     try:
         controller.authenticate(password)
     except BaseException:
@@ -87,9 +100,16 @@ async def open_async_controller(
     port: int,
     password: str | None = None,
     timeout: float | None = DEFAULT_TIMEOUT,
+    address: str = "127.0.0.1",
+    socket_path: str | None = None,
 ) -> AsyncController:
     """Async counterpart of :func:`open_controller` (native backend only)."""
-    controller = await AsyncController.from_port(port=port, timeout=timeout)
+    if socket_path is not None:
+        controller = await AsyncController.from_socket(socket_path, timeout=timeout)
+    else:
+        controller = await AsyncController.from_port(
+            address=address, port=port, timeout=timeout
+        )
     try:
         await controller.authenticate(password)
     except BaseException:

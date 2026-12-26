@@ -34,8 +34,10 @@ class ClientBase:
     IP_CHECK_TIMEOUT = 30
     CIRCUIT_STATUS_BUILT = "BUILT"
     CIRCUIT_PURPOSE_GENERAL = "GENERAL"
-    DEFAULT_LATENCY_URL = "https://httpbin.org/get"
-    DEFAULT_THROUGHPUT_URL = "https://httpbin.org/bytes/102400"
+    # Endpoints that answer Tor exits reliably: a small reply from the Tor
+    # Project for latency, and a body of exactly 100 KiB for throughput.
+    DEFAULT_LATENCY_URL = "https://check.torproject.org/api/ip"
+    DEFAULT_THROUGHPUT_URL = "https://speed.cloudflare.com/__down?bytes=102400"
     DEFAULT_MEASURE_TIMEOUT = 30
 
     def __init__(
@@ -48,6 +50,9 @@ class ClientBase:
         rate_limit: float | None,
         verify: Verify,
         impersonate: str | None,
+        control_host: str,
+        socks_host: str,
+        control_socket: str | None,
     ) -> None:
         if impersonate and rotate_headers:
             raise ValueError(
@@ -56,6 +61,9 @@ class ClientBase:
             )
         self.control_port = control_port
         self.socks_port = socks_port
+        self.control_host = control_host
+        self.socks_host = socks_host
+        self.control_socket = control_socket
         self.password = password
         self.rotate_delay = rotate_delay
         self.verify = verify
@@ -74,7 +82,7 @@ class ClientBase:
         Example:
             >>> httpx.get(url, proxy=client.proxy_url)
         """
-        return proxy_url(self.socks_port)
+        return proxy_url(self.socks_port, host=self.socks_host)
 
     @property
     def proxies(self) -> dict[str, str]:
@@ -126,15 +134,42 @@ class ClientBase:
             "StrictNodes": "1" if strict else "0",
         }
 
+    @staticmethod
+    def _stream_circuit_id(streams: Any) -> str | None:
+        """Id of the circuit carrying the newest open stream, if there is one."""
+        newest: tuple[int, str] | None = None
+        try:
+            for stream in streams:
+                circ_id, stream_id = str(stream.circ_id), str(stream.id)
+                if stream.status != "SUCCEEDED" or circ_id in ("", "0"):
+                    continue
+                order = int(stream_id) if stream_id.isdigit() else 0
+                if newest is None or order >= newest[0]:
+                    newest = (order, circ_id)
+        except (AttributeError, TypeError):
+            return None
+        return newest[1] if newest else None
+
     def _select_circuit(
-        self, circuits: list[CircuitInfo], circuit_id: str | None
+        self,
+        circuits: list[CircuitInfo],
+        circuit_id: str | None,
+        in_use: str | None = None,
     ) -> CircuitInfo:
-        """The circuit with ``circuit_id``, or the active one when it is None."""
+        """The circuit with ``circuit_id``, or the active one when it is None.
+
+        ``in_use`` is the circuit known to be carrying traffic right now; when
+        it is not known, the newest general-purpose circuit is the best guess.
+        """
         if circuit_id is not None:
             for circuit in circuits:
                 if circuit.id == circuit_id:
                     return circuit
             raise TorSessionError(f"Circuit '{circuit_id}' not found")
+
+        for circuit in circuits:
+            if in_use is not None and circuit.id == in_use:
+                return circuit
 
         candidates = [
             c

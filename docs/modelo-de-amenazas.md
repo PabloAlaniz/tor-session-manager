@@ -49,8 +49,8 @@ Algunas funciones hacen requests propios, siempre a través de Tor:
 | Función | Servicio |
 |---|---|
 | `get_ip()`, `wait_for_new_ip()`, `new_circuit(verify=True)`, `tor-session ip` y `rotate` | `api.ipify.org`, y como alternativas `ifconfig.me`, `icanhazip.com` y `httpbin.org` |
-| `measure_latency()`, `measure_throughput()`, `benchmark()`, `pool.benchmark()` | `httpbin.org`, salvo que pases otra URL |
-| `tor-session status` | Los checkers de IP, para comprobar la salida a Internet, y `httpbin.org` para el benchmark |
+| `measure_latency()`, `measure_throughput()`, `benchmark()`, `pool.benchmark()` | `check.torproject.org` (latencia) y `speed.cloudflare.com` (throughput), salvo que pases otra URL |
+| `tor-session status` | Los checkers de IP, para comprobar la salida a Internet, y los dos servicios de arriba para el benchmark |
 
 Esos servicios ven la IP del exit, no la tuya. Los del benchmark se pueden reemplazar pasando
 `url`, `latency_url` o `throughput_url`.
@@ -59,7 +59,10 @@ Esos servicios ven la IP del exit, no la tuya. Los del benchmark se pueden reemp
 
 Quien puede autenticarse en el puerto de control puede reconfigurar Tor. La librería asume que:
 
-- escucha solo en `127.0.0.1` y pide autenticación (ver [Configurar Tor](./configurar-tor.md));
+- escucha solo en `127.0.0.1` o en un socket Unix, y pide autenticación (ver
+  [Configurar Tor](./configurar-tor.md)). Con `control_host` o `socks_host` apuntando a otra
+  máquina, el password, los comandos y el tráfico hasta Tor viajan sin cifrar por esa red: quien
+  pueda leerla ve a qué te conectás, y quien pueda modificarla puede controlar tu Tor;
 - lo que escucha en ese puerto es realmente tu Tor. Si otro proceso local ocupa el puerto, la
   autenticación por cookie no le entrega la clave, pero un **password sí viaja** en el comando de
   autenticación. Preferí cookie.

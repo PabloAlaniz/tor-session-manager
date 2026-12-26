@@ -105,10 +105,13 @@ def test_async_pinned_exit_always_resets(fake_tor, monkeypatch):
     asyncio.run(scenario())
     conf = [c for c in tor.commands if "CONF" in c or c.startswith("SIGNAL")]
     assert conf == [
+        "GETCONF ExitNodes",
+        "GETCONF StrictNodes",
         'SETCONF ExitNodes="{de}" StrictNodes="1"',
         "SIGNAL NEWNYM",
-        "RESETCONF ExitNodes StrictNodes",
+        "SETCONF ExitNodes StrictNodes",
     ]
+    assert tor.conf == {}
 
 
 def test_async_rotates_headers_and_paces(monkeypatch):

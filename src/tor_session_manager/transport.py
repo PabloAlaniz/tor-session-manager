@@ -61,17 +61,22 @@ IMPERSONATE_REQUEST_KWARGS = frozenset(
 
 
 def proxy_url(
-    socks_port: int, username: str | None = None, password: str | None = None
+    socks_port: int,
+    username: str | None = None,
+    password: str | None = None,
+    host: str = SOCKS_HOST,
 ) -> str:
     """The ``socks5h://`` URL for Tor's SOCKS port, optionally with credentials.
 
     Distinct credentials make Tor (``IsolateSOCKSAuth``, on by default) use a
-    distinct circuit.
+    distinct circuit. ``host`` is where Tor listens (localhost by default).
     """
+    if ":" in host and not host.startswith("["):
+        host = f"[{host}]"  # IPv6 literal
     auth = ""
     if username is not None:
         auth = quote(username, safe="") + ":" + quote(password or "", safe="") + "@"
-    return f"socks5h://{auth}{SOCKS_HOST}:{socks_port}"
+    return f"socks5h://{auth}{host}:{socks_port}"
 
 
 def proxies_dict(url: str) -> dict[str, str]:

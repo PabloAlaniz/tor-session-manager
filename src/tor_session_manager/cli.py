@@ -80,6 +80,24 @@ def _add_common_arguments(
         "--socks-port", type=_port, default=default(TorClient.DEFAULT_SOCKS_PORT)
     )
     parser.add_argument(
+        "--control-host",
+        default=default("127.0.0.1"),
+        metavar="HOST",
+        help="Host of the control port (default: 127.0.0.1).",
+    )
+    parser.add_argument(
+        "--socks-host",
+        default=default("127.0.0.1"),
+        metavar="HOST",
+        help="Host of the SOCKS port (default: 127.0.0.1).",
+    )
+    parser.add_argument(
+        "--control-socket",
+        default=default(None),
+        metavar="PATH",
+        help="Control Unix socket; used instead of the control host and port.",
+    )
+    parser.add_argument(
         "--password",
         default=default(None),
         help=(
@@ -228,6 +246,9 @@ def main(argv: list[str] | None = None) -> int:
         control_port=args.control_port,
         socks_port=args.socks_port,
         password=password,
+        control_host=args.control_host,
+        socks_host=args.socks_host,
+        control_socket=args.control_socket,
     )
     try:
         return _COMMANDS[args.command](client, args.json)

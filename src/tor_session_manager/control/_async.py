@@ -53,6 +53,24 @@ class AsyncController:
             ) from error
         return cls(reader, writer, timeout)
 
+    @classmethod
+    async def from_socket(
+        cls, path: str, timeout: float | None = DEFAULT_TIMEOUT
+    ) -> Self:
+        """Connect to a control Unix socket (Tor's ``ControlSocket`` option)."""
+        if not hasattr(asyncio, "open_unix_connection"):
+            raise ControlSocketError("Unix sockets are not available on this system")
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_unix_connection(path, limit=proto.MAX_LINE),
+                timeout,
+            )
+        except (OSError, TimeoutError) as error:
+            raise ControlSocketError(
+                f"Cannot connect to Tor's control socket {path}: {error}"
+            ) from error
+        return cls(reader, writer, timeout)
+
     # -- transport -----------------------------------------------------------
 
     async def _readline(self) -> bytes:
@@ -124,6 +142,14 @@ class AsyncController:
     async def reset_conf(self, *keys: str) -> None:
         """Restore the given options to their defaults."""
         await self._run(proto.reset_conf(*keys))
+
+    async def get_conf(self, key: str) -> list[str]:
+        """Values an option is set to; an empty list when it is at its default."""
+        return await self._run(proto.get_conf(key))
+
+    async def get_streams(self) -> list[proto.StreamStatus]:
+        """List the streams Tor is carrying and the circuit each one uses."""
+        return await self._run(proto.get_streams())
 
     async def get_circuits(self) -> list[proto.CircuitStatus]:
         """List the circuits Tor currently knows about."""

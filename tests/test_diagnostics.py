@@ -20,6 +20,9 @@ def checks(monkeypatch):
     client = SimpleNamespace(
         control_port=9151,
         socks_port=9150,
+        control_host="127.0.0.1",
+        socks_host="127.0.0.1",
+        control_socket=None,
         password=None,
         get_ip=Mock(return_value="1.2.3.4"),
     )
@@ -50,7 +53,9 @@ def test_ready_requires_all_checks_and_closes_resources(checks):
     assert result["ip"] == "1.2.3.4"
     assert all(check["status"] == "ok" for check in result["checks"].values())
     assert result["checks"]["bootstrap"]["progress"] == 100
-    checks.open_control.assert_called_once_with(port=9151, timeout=3.0)
+    checks.open_control.assert_called_once_with(
+        address="127.0.0.1", port=9151, timeout=3.0
+    )
     checks.controller.authenticate.assert_called_once_with(None)
     checks.controller.get_info.assert_called_once_with("status/bootstrap-phase")
     checks.controller.close.assert_called_once_with()
@@ -249,11 +254,16 @@ def test_unresponsive_local_controller_times_out_without_public_traffic(monkeypa
     client = SimpleNamespace(
         control_port=server.getsockname()[1],
         socks_port=1,
+        control_host="127.0.0.1",
+        socks_host="127.0.0.1",
+        control_socket=None,
         password=None,
         get_ip=Mock(),
     )
     monkeypatch.setattr(diagnostics, "DIAGNOSTIC_TIMEOUT", 0.1)
-    monkeypatch.setattr(diagnostics, "_check_socks", lambda port: {"status": "failed"})
+    monkeypatch.setattr(
+        diagnostics, "_check_socks", lambda port, host: {"status": "failed"}
+    )
     try:
         start = time.monotonic()
         result = diagnostics.collect_diagnostics(client)

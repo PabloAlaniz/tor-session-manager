@@ -19,7 +19,15 @@ with TorClient() as client:
 
 La detección (`detect_block`) reconoce challenges de Cloudflare/CAPTCHA en el body y statuses de
 bloqueo (403/429/503). Es **heurística** —un 403 legítimo puede parecer un bloqueo—, así que los
-marcadores y statuses son ajustables:
+marcadores y statuses son ajustables.
+
+En una respuesta exitosa (2xx) solo cuentan los textos propios de una página intermedia ("Just a
+moment...", "Checking your browser before..."), no el widget de un CAPTCHA: un formulario de login
+o de contacto lo incluye sin que el request esté bloqueado. El widget (`g-recaptcha`, `h-captcha`)
+sí cuenta cuando la respuesta no es 2xx. Las páginas de challenge de Cloudflare se reconocen además
+por el header `cf-mitigated: challenge`, tengan el status que tengan.
+
+Si pasás `markers` propios, se buscan en todas las respuestas:
 
 ```python
 response = client.request_with_retry(

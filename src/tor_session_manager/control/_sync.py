@@ -46,6 +46,22 @@ class Controller:
             ) from error
         return cls(sock)
 
+    @classmethod
+    def from_socket(cls, path: str, timeout: float | None = DEFAULT_TIMEOUT) -> Self:
+        """Connect to a control Unix socket (Tor's ``ControlSocket`` option)."""
+        if not hasattr(socket, "AF_UNIX"):
+            raise ControlSocketError("Unix sockets are not available on this system")
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        try:
+            sock.settimeout(timeout)
+            sock.connect(path)
+        except OSError as error:
+            sock.close()
+            raise ControlSocketError(
+                f"Cannot connect to Tor's control socket {path}: {error}"
+            ) from error
+        return cls(sock)
+
     # -- transport -----------------------------------------------------------
 
     def _exchange(self, command: str) -> proto.Reply:
@@ -105,6 +121,14 @@ class Controller:
     def reset_conf(self, *keys: str) -> None:
         """Restore the given options to their defaults."""
         self._run(proto.reset_conf(*keys))
+
+    def get_conf(self, key: str) -> list[str]:
+        """Values an option is set to; an empty list when it is at its default."""
+        return self._run(proto.get_conf(key))
+
+    def get_streams(self) -> list[proto.StreamStatus]:
+        """List the streams Tor is carrying and the circuit each one uses."""
+        return self._run(proto.get_streams())
 
     def get_circuits(self) -> list[proto.CircuitStatus]:
         """List the circuits Tor currently knows about."""
