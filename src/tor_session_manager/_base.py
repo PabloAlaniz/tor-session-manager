@@ -34,8 +34,10 @@ class ClientBase:
     IP_CHECK_TIMEOUT = 30
     CIRCUIT_STATUS_BUILT = "BUILT"
     CIRCUIT_PURPOSE_GENERAL = "GENERAL"
-    DEFAULT_LATENCY_URL = "https://httpbin.org/get"
-    DEFAULT_THROUGHPUT_URL = "https://httpbin.org/bytes/102400"
+    # Endpoints that answer Tor exits reliably: a small reply from the Tor
+    # Project for latency, and a body of exactly 100 KiB for throughput.
+    DEFAULT_LATENCY_URL = "https://check.torproject.org/api/ip"
+    DEFAULT_THROUGHPUT_URL = "https://speed.cloudflare.com/__down?bytes=102400"
     DEFAULT_MEASURE_TIMEOUT = 30
 
     def __init__(

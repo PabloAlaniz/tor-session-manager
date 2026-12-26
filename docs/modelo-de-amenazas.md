@@ -49,8 +49,8 @@ Algunas funciones hacen requests propios, siempre a través de Tor:
 | Función | Servicio |
 |---|---|
 | `get_ip()`, `wait_for_new_ip()`, `new_circuit(verify=True)`, `tor-session ip` y `rotate` | `api.ipify.org`, y como alternativas `ifconfig.me`, `icanhazip.com` y `httpbin.org` |
-| `measure_latency()`, `measure_throughput()`, `benchmark()`, `pool.benchmark()` | `httpbin.org`, salvo que pases otra URL |
-| `tor-session status` | Los checkers de IP, para comprobar la salida a Internet, y `httpbin.org` para el benchmark |
+| `measure_latency()`, `measure_throughput()`, `benchmark()`, `pool.benchmark()` | `check.torproject.org` (latencia) y `speed.cloudflare.com` (throughput), salvo que pases otra URL |
+| `tor-session status` | Los checkers de IP, para comprobar la salida a Internet, y los dos servicios de arriba para el benchmark |
 
 Esos servicios ven la IP del exit, no la tuya. Los del benchmark se pueden reemplazar pasando
 `url`, `latency_url` o `throughput_url`.
