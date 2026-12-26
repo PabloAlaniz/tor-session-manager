@@ -1,6 +1,6 @@
 # Roadmap — tor-session-manager
 
-*Actualizado: 2026-12-23*
+*Actualizado: 2026-12-26*
 
 Único documento de planificación del proyecto: qué está hecho y qué ideas quedan por evaluar.
 El detalle de cada versión publicada está en [`CHANGELOG.md`](CHANGELOG.md).
@@ -29,18 +29,19 @@ Todo dentro de los usos legítimos descritos en el README y en `CONTRIBUTING.md`
 | 🛡️ Selección de exit | `new_circuit()`, `set_exit_country()`, `pinned_exit()` | `exits.py` |
 | ⚡ Pool de circuitos | `CircuitPool`: lanes aislados, ranking, `pin_fastest()`, `prune()` | `pool.py` |
 | 🛡️ Bloqueo del destino | `detect_block()`, `request_with_retry()` con auto-rotación, `is_exit_blocklisted()` | `blocking.py` |
-| ⚡ Async | `TorClientAsync`, `gather_requests()`, control asyncio sin hilos | `aio.py` |
+| ⚡ Async | `TorClientAsync` con la misma API que el cliente sync, `gather_requests()`, control asyncio sin hilos | `aio.py` |
 | 🛡️ Censura | Bridge lines, obfs4 / snowflake / meek / webtunnel, `launch_bridged_tor()` | `bridges.py` |
 | 🛡️ Anti-fingerprint | Perfiles de headers coherentes y rotación; pacing por host con backoff; fingerprint TLS de navegador (`impersonate`) | `fingerprint.py`, `pacing.py` |
 | Producto | CLI `tor-session`, salida JSON, fixture de pytest, `py.typed` | `cli.py`, `pytest_plugin.py` |
-| 🔌 Stack | HTTP con `httpx` (sync y async), controlador propio del puerto de control | `transport.py`, `control/` |
+| 🔌 Stack | HTTP con `httpx` (sync y async), controlador propio del puerto de control; Tor en otro host o por socket Unix | `transport.py`, `control/` |
 
 En PyPI están publicadas la 1.0.0, la 1.10.0, la 1.11.0 y la 2.0.0; las versiones intermedias fueron hitos internos.
 
 ### Proyecto e infraestructura (v2.0)
 
 - Python 3.11 a 3.15 (se quitaron 3.9 y 3.10), layout `src/`, uv + `uv.lock`, hatchling.
-- ruff (formato y lint) y mypy en la CI; coverage mínimo de 90 % (hoy 97 %).
+- ruff (formato y lint) y mypy estricto en la CI; coverage mínimo de 95 % con ramas (hoy 98 %).
+- La CI corre en Linux, macOS y Windows, sin extras y con las versiones mínimas declaradas.
 - Releases automáticas con release-please y publicación en PyPI por trusted publishing.
 - Renovate con el preset compartido; CodeQL, OpenSSF Scorecard y dependency review.
 - Ruleset en `main`: solo PRs con squash, con `ci-ok` y título en Conventional Commits.
@@ -55,9 +56,9 @@ Sin fechas ni compromiso: es la lista de lo que vale la pena evaluar, ordenada p
 - **Hecho: test contra Tor real en la CI.** `tests/integration` corre contra el binario `tor`: el
   puerto de control (sin red) en cada PR, y la red real (IP, rotación, circuitos, pool, async,
   impersonate) en un workflow semanal, `tor-network.yml`.
-- **`mypy --strict`.** Quedan funciones sin anotar; el paquete ya declara `py.typed`.
+- **Hecho: `mypy --strict`** en todo el paquete, y docstrings en toda la API pública.
 - **Métricas de rotación.** Tiempo y tasa de éxito por rotación, expuestos igual que `CircuitHealth`.
-- **`examples/` y un `docker-compose` con Tor preconfigurado**, para probar sin tocar el `torrc` propio.
+- **Hecho: `examples/` y un Docker Compose con Tor preconfigurado**, para probar sin tocar el `torrc` propio.
 - **Hecho: sitio de documentación.** El README pasó los 25 KB; se repartió en un sitio VitePress, como el resto
   de los repos omni.
 

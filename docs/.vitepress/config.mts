@@ -63,6 +63,7 @@ export default defineConfig({
           { text: 'Qué garantiza y qué no', link: '/modelo-de-amenazas' },
           { text: 'Política de enrutamiento', link: '/enrutamiento' },
           { text: 'Excepciones', link: '/excepciones' },
+          { text: 'Arquitectura', link: '/arquitectura' },
           { text: 'Troubleshooting', link: '/troubleshooting' },
           { text: 'Migrar de 1.x a 2.0', link: '/migracion-2.0' },
           {
