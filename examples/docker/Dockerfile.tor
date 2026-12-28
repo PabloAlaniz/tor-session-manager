@@ -1,0 +1,11 @@
+# A Tor that listens on the container network with a control password.
+FROM alpine:3.22
+
+RUN apk add --no-cache tor
+
+COPY tor-entrypoint.sh /usr/local/bin/tor-entrypoint.sh
+RUN chmod +x /usr/local/bin/tor-entrypoint.sh
+
+USER tor
+EXPOSE 9050 9051
+ENTRYPOINT ["/usr/local/bin/tor-entrypoint.sh"]

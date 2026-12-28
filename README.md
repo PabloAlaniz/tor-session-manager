@@ -101,7 +101,9 @@ ni de lo que tu propio código revele. El detalle está en
 
 - [Troubleshooting](https://pabloalaniz.github.io/tor-session-manager/troubleshooting) y
   [excepciones](https://pabloalaniz.github.io/tor-session-manager/excepciones)
-- [Referencia de la API](https://pabloalaniz.github.io/tor-session-manager/api/)
+- [Ejemplos listos para correr](https://github.com/PabloAlaniz/tor-session-manager/tree/main/examples), con un Tor en Docker para probar sin tocar
+  tu `torrc`
+- [Referencia de la API](https://pabloalaniz.github.io/tor-session-manager/api/) y [arquitectura](https://pabloalaniz.github.io/tor-session-manager/arquitectura)
 - [Changelog](https://github.com/PabloAlaniz/tor-session-manager/blob/main/CHANGELOG.md) y
   [roadmap](https://github.com/PabloAlaniz/tor-session-manager/blob/main/ROADMAP.md)
 
