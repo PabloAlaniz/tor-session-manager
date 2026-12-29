@@ -75,6 +75,10 @@ dev = [
     "pytest-cov>=7.0",
     "ruff>=0.17",
 ]
+# Coverage-guided fuzzing; atheris only ships wheels for Linux x86_64.
+fuzz = [
+    "atheris>=3.1; sys_platform == 'linux' and platform_machine == 'x86_64' and python_version >= '3.12' and python_version < '3.15'",
+]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/tor_session_manager"]

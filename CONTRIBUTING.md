@@ -36,6 +36,16 @@ TSM_TOR_INTEGRATION=1 TSM_TOR_NETWORK=1 uv run pytest tests/integration   # adem
 
 La CI corre el primero en cada PR y el segundo una vez por semana (`tor-network.yml`).
 
+Los parsers que leen texto de afuera (respuestas del puerto de control, líneas de bridge) también
+se prueban con fuzzing guiado por cobertura. Corre en Linux x86_64 con Python 3.12 a 3.14:
+
+```bash
+uv sync --group fuzz
+uv run python fuzz/fuzz_parsers.py -max_total_time=60
+```
+
+La CI lo corre cuando un PR toca esos parsers y una vez por semana (`fuzz.yml`).
+
 ## Checks locales
 
 Son los mismos que corre la CI (`.github/workflows/ci.yml`, Python 3.11 a 3.15):

@@ -3,6 +3,10 @@
 La 2.0 cambia el stack HTTP de `requests` + `aiohttp` a `httpx`, reemplaza `stem` por un cliente
 propio del puerto de control y requiere Python 3.11+.
 
+::: warning La 1.x está deprecada
+No recibe más versiones ni correcciones de seguridad. Todo lo nuevo sale en la 2.x.
+:::
+
 ## Resumen
 
 | Antes (1.x) | Ahora (2.0) |

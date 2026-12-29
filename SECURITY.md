@@ -2,7 +2,13 @@
 
 ## Versiones soportadas
 
-Solo la última versión menor publicada en [PyPI](https://pypi.org/project/tor-session-manager/) recibe correcciones de seguridad. Las anteriores no.
+| Versión | Soporte |
+|---|---|
+| 2.x (última menor) | ✅ Recibe correcciones de seguridad |
+| 2.x (menores anteriores) | ❌ Actualizá a la última |
+| 1.x | ❌ Deprecada: no recibe correcciones de ningún tipo |
+
+Las correcciones salen solo en la última versión menor publicada en [PyPI](https://pypi.org/project/tor-session-manager/). Si usás la 1.x, seguí la guía para [migrar a 2.0](https://pabloalaniz.github.io/tor-session-manager/migracion-2.0).
 
 ## Cómo reportar una vulnerabilidad
 
