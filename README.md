@@ -8,6 +8,8 @@ Una librería Python liviana para gestionar sesiones Tor y rotar circuitos progr
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19015/badge)](https://www.bestpractices.dev/projects/19015)
 
+**Español** · [English](README.en.md)
+
 📖 **Documentación:** <https://pabloalaniz.github.io/tor-session-manager/>
 
 > ⚠️ **Uso legítimo.** Pensada para scraping ético, investigación de seguridad, testing de privacidad
