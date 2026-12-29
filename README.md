@@ -6,6 +6,7 @@ Una librería Python liviana para gestionar sesiones Tor y rotar circuitos progr
 [![PyPI version](https://img.shields.io/pypi/v/tor-session-manager.svg)](https://pypi.org/project/tor-session-manager/)
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/19015/badge)](https://www.bestpractices.dev/projects/19015)
 
 📖 **Documentación:** <https://pabloalaniz.github.io/tor-session-manager/>
 
