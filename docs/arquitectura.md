@@ -109,6 +109,7 @@ y `stem` (extra `[stem]`, deprecado) se importan recién cuando se piden.
 | Nivel | Qué usa | Cuándo corre |
 |---|---|---|
 | Unitario | Funciones puras y el protocolo con respuestas armadas a mano; tests de propiedades con Hypothesis para los parsers | En cada PR |
+| Fuzzing | Entradas arbitrarias contra los parsers del protocolo de control y de líneas de bridge (`fuzz/`) | Cuando un PR toca los parsers y una vez por semana |
 | Con servidores falsos | Un puerto de control y un proxy SOCKS falsos en `localhost` (`tests/conftest.py`), para probar de punta a punta sin Tor | En cada PR |
 | Tor real, sin red | El binario `tor` con la red deshabilitada: autenticación y comandos contra un Tor de verdad | En cada PR |
 | Tor real, con red | Rotación, circuitos, pool y async contra la red Tor | Una vez por semana |
