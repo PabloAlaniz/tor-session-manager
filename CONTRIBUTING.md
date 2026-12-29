@@ -70,7 +70,7 @@ Opcional: `uvx pre-commit install` corre ruff y mypy antes de cada commit.
 - **Dependencias:** evitá sumar dependencias obligatorias; si son necesarias, que sean un extra opcional en `pyproject.toml` (como `async`). Si tocás dependencias, commiteá también el `uv.lock` actualizado.
 - **API pública:** si cambiás o agregás algo de la API o de la CLI, actualizá la documentación (`docs/`) en el mismo PR. Evitá romper compatibilidad; si es inevitable, explicalo en el PR.
 - **Sitio de documentación:** las páginas están en `docs/` y la referencia de la API sale de los docstrings. Para verlo localmente: `npm ci` y `npm run docs:dev` (necesita Node 24). La CI construye el sitio en cada PR y falla si un enlace interno no lleva a ninguna página.
-- **Idioma:** la documentación y los issues van en español; el código, los nombres y los docstrings, en inglés (como el resto del repo).
+- **Idioma:** la documentación está en español (`docs/`) y en inglés (`docs/en/`, mismas páginas): si cambiás una, actualizá la otra en el mismo PR. Lo mismo con `README.md` y `README.en.md`. Los issues y PRs se aceptan en cualquiera de los dos idiomas; el código, los nombres y los docstrings van en inglés.
 
 ## Pull requests
 
